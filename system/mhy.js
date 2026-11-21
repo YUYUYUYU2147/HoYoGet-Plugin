@@ -341,7 +341,10 @@ class mhy {
     const stuid = String(opts.stuid || cookieGet('stuid') || id || '').trim();
     const mid = opts.mid || cookieGet('mid');
     if (!SToken) {
-      return { sendMsg: [`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`] };
+      return {
+        sendMsg: [`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`],
+        refreshFailure: { reason: 'missing_stoken', stuidPresent: !!stuid, midPresent: !!mid },
+      };
     }
     const query = `?stoken=${encodeURIComponent(SToken)}`;
     // 保证 Cookie 里 stuid/stoken/mid 齐全，缺了接口会判登录态失效
@@ -383,7 +386,23 @@ class mhy {
       sendMsg.push(`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`);
       if (config().debug) logger.mark('[refresh_cookies] failed for id:', id);
       restoreReply();
-      return { sendMsg };
+      const refreshFailure = {
+        reason: 'token_exchange_incomplete',
+        stuidPresent: !!stuid,
+        midPresent: !!mid,
+        ltokenRetcode: ltRes?.retcode ?? null,
+        ltokenStatus: ltRes?._status ?? null,
+        ltokenHtml: !!ltRes?._html,
+        ltokenReceived: !!ltoken,
+        cookieRetcode: ctRes?.retcode ?? null,
+        cookieStatus: ctRes?._status ?? null,
+        cookieHtml: !!ctRes?._html,
+        cookieTokenReceived: !!Cookie,
+      };
+      if (!opts.quietFailure) {
+        logger.warn?.(`[HoYoGet][mhy] Cookie refresh incomplete: ${JSON.stringify(refreshFailure)}`);
+      }
+      return { sendMsg, refreshFailure };
     }
     e.msg = `ltoken=${ltoken};ltuid=${ltuid ? ltuid : id};cookie_token=${Cookie}`;
     if (!opts.bindGenshinCookie) {
