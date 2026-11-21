@@ -12,6 +12,7 @@ import {
     render
 } from '#HoYoGet';
 import { getRoleProfile } from '../../system/roleProfile.js';
+import { refreshWithStokenCandidates } from '../../system/stoken_refresh.js';
 import YAML from 'yaml';
 import fs from 'fs';
 import moment from 'moment';
@@ -416,11 +417,6 @@ export class user extends plugin {
             if (res.data.status == 'Confirmed') {
                 if (config().debug) logger.mark('[sm] confirmed, stuid:', res.data.user_info.aid || res.data.user_info.uid || res.data.user_info.account_id);
 
-                //SToken
-                const SToken = (
-                  res.data.tokens.find(i => i.name === "stoken" || i.name === "stoken_v2") ||
-                  res.data.tokens[0]
-                  )?.token
                 //stuid
                 const stuid = res.data.user_info.aid || res.data.user_info.uid || res.data.user_info.account_id
                 //mid
@@ -431,19 +427,21 @@ export class user extends plugin {
                 //分支拿 v1 的值去校验，比走老格式失败得更快。
                 const tk = n => res.data.tokens.find(i => i.name === n)?.token;
                 
-                //用SToken获取cookie
-                const ck = `stuid=${stuid};stoken=${SToken};mid=${mid};`;
-                
-                headers.Cookie = ck;
-                const {
-                    sendMsg,
-                    ltoken
-                } = await mhy.refresh_cookies(e, headers, SToken, stuid, {
-                    bindGenshinCookie: true,
-                    mid,
-                    cookieTokenV2: tk("cookie_token_v2"),
-                    ltokenV2: tk("ltoken_v2")
+                const refreshOutcome = await refreshWithStokenCandidates(res.data.tokens, async token => {
+                    headers.Cookie = `stuid=${stuid};stoken=${token};mid=${mid};`;
+                    return await mhy.refresh_cookies(e, headers, token, stuid, {
+                        bindGenshinCookie: true,
+                        mid,
+                        cookieTokenV2: tk("cookie_token_v2"),
+                        ltokenV2: tk("ltoken_v2"),
+                        quietFailure: true
+                    });
                 });
+                const SToken = refreshOutcome.token;
+                const { sendMsg = [], ltoken } = refreshOutcome.result || {};
+                if (refreshOutcome.result?.refreshFailure) {
+                    logger.warn?.(`[HoYoGet][mhy] QR token refresh failed after ${refreshOutcome.attempts} attempt(s): ${JSON.stringify(refreshOutcome.result.refreshFailure)}`);
+                }
                 let data_ = {};
                 if (SToken && stuid && mid && ltoken) {
                     res = await api(e, {
