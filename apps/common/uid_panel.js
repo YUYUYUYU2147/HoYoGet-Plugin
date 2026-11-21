@@ -260,7 +260,7 @@ async function fillProfiles(games, stoken, qq) {
     let lastRefresh = '';
     try { lastRefresh = await redis.get(`HoYoGet:uid:ck-refresh:${qq}:${uid}`) || ''; } catch { /* 无刷新状态缓存 */ }
     item.ckLabel = lastRefresh === 'fail'
-      ? 'CK失败'
+      ? '刷新失败'
       : lastRefresh === 'ok' || (hasCk && hasSk)
         ? 'CK'
         : hasCk
