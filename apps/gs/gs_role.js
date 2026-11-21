@@ -46,10 +46,14 @@ function qqOf(e) {
 function cookieOf(acc) {
   if (!acc) return ''
   const ck = String(acc.ck_stoken || '')
-  if (/ltoken=/.test(ck) && /cookie_token=/.test(ck)) return ck
+  if (/ltoken(?:_v2)?=/.test(ck) && /cookie_token(?:_v2)?=/.test(ck)) return ck
   const parts = []
-  if (acc.stuid) parts.push(`ltuid=${acc.stuid}`)
-  if (acc.ltoken) parts.push(`ltoken=${acc.ltoken}`)
+  const isV2 = Boolean(acc.ltoken_v2 || acc.cookie_token_v2)
+  if (acc.stuid) parts.push(`${isV2 ? 'ltuid_v2' : 'ltuid'}=${acc.stuid}`)
+  if (acc.ltoken_v2) parts.push(`ltoken_v2=${acc.ltoken_v2}`)
+  else if (acc.ltoken) parts.push(`ltoken=${acc.ltoken}`)
+  if (acc.cookie_token_v2) parts.push(`cookie_token_v2=${acc.cookie_token_v2}`)
+  else if (acc.cookie_token) parts.push(`cookie_token=${acc.cookie_token}`)
   if (ck) parts.push(ck)
   return parts.join('; ')
 }

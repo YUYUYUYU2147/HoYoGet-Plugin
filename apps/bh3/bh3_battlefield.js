@@ -139,12 +139,13 @@ export class bh3_battlefield extends plugin {
             try {
               const { ensureCookieToken } = await import('../common/TL.js');
               const full = await ensureCookieToken(e, ck, entry, { forceRefresh: true });
-              if (full && /cookie_token=/.test(full)) {
+              if (full && /cookie_token(?:_v2)?=/.test(full)) {
                 ck = full;
                 yaml.set(stokenPath, uid + '.ck_stoken', full);
-                yaml.set(stokenPath, uid + '.cookie_token', (full.match(/(?:^|;\s*)cookie_token=([^;]+)/) || [])[1] || '');
-                const ltoken = (full.match(/(?:^|;\s*)ltoken=([^;]+)/) || [])[1];
-                if (ltoken) yaml.set(stokenPath, uid + '.ltoken', ltoken);
+                const cookieToken = full.match(/(?:^|;\s*)(cookie_token(?:_v2)?)=([^;]+)/);
+                const ltoken = full.match(/(?:^|;\s*)(ltoken(?:_v2)?)=([^;]+)/);
+                if (cookieToken) yaml.set(stokenPath, `${uid}.${cookieToken[1]}`, cookieToken[2]);
+                if (ltoken) yaml.set(stokenPath, `${uid}.${ltoken[1]}`, ltoken[2]);
               }
             } catch (err) {
               logger.debug?.('[bh3_battlefield] 刷新绑定 Cookie 失败：' + (err?.message || err));
@@ -188,7 +189,7 @@ export class bh3_battlefield extends plugin {
       try {
         const { ensureCookieToken } = await import('../common/TL.js');
         const full = await ensureCookieToken(e, ck, null, { forceRefresh: true });
-        if (full && /cookie_token=/.test(full)) ck = full;
+        if (full && /cookie_token(?:_v2)?=/.test(full)) ck = full;
       } catch (_) {}
     }
     return { qq, uid, region, ck };

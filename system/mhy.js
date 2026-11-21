@@ -5,6 +5,7 @@ import fs from 'fs';
 import YAML from 'yaml';
 import { yaml, api, config } from '#HoYoGet';
 import { mhyFetch } from './mhy_fetch.js';
+import { exchangeStokenForV2, formatV2Cookie } from './passport_auth.js';
 
   // 走 mhyFetch 出口：默认直连，被米游社风控拦了才切代理。
   // 用裸 fetch 的话 IP 一被拦就直接失败，代理兜底等于没接。
@@ -322,58 +323,46 @@ class mhy {
     };
   }
 
-  //刷新ck
-  //opts.bindGenshinCookie —— 是否额外调用 genshin 的老 CK 绑定器，默认不调用。
-  //由 v2 stoken 换出的 ltoken/ltuid/cookie_token 属于老格式，米游社对它的校验
-  //不一定认。genshin 内部用 reqMysUid() 校验，失败后会把「Cookie错误」推进
-  //sendMsg，显示成「绑定Cookie失败」——但此刻 HoYoGet 的 stoken 数据其实早已存好，
-  //真正失败的只是这步额外的兼容动作。社区签到、角色查询、抽卡记录、水晶都只
-  //依赖 stoken 那一侧，故默认不再强依赖它；确有需要时由调用方显式打开。
+  //用 ma-cn-session/app/exchange 换取 V2 CK；旧换票接口返回的字段已不适合当前流程。
   async refresh_cookies(e, headers, SToken, id, opts = {}) {
     if (config().debug) logger.mark('[refresh_cookies] refreshing for id:', id);
-    /* 新的 passport 接口：
-       - 两个接口都在 passport-api，query 只带 stoken，不再用老的 api-takumi 老接口
-         （老接口对 v2 stoken / game_uid 容易返回 -200「登录状态失效」）；
-       - uid 参数用的是「通行证 uid(stuid)」，不是 game_uid：从 Cookie 里取，
-         调用方给了 opts.stuid 就用它，最后才退回传入的 id。 */
     const cookieStr = String(headers?.Cookie || headers?.cookie || '');
     const cookieGet = name => (cookieStr.match(new RegExp(`(?:^|;)\\s*${name}=([^;]*)`)) || [])[1] || '';
     const stuid = String(opts.stuid || cookieGet('stuid') || id || '').trim();
     const mid = opts.mid || cookieGet('mid');
+    const deviceId = String(headers?.['x-rpc-device_id'] || this.getDeviceGuid()).replace(/-/g, '').toUpperCase();
     if (!SToken) {
+      const refreshFailure = { reason: 'missing_stoken', stuidPresent: !!stuid, midPresent: !!mid };
+      if (!opts.quietFailure) logger.warn?.(`[HoYoGet][mhy] Cookie refresh failed: ${JSON.stringify(refreshFailure)}`);
+      return { sendMsg: [`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`], refreshFailure };
+    }
+    let exchange;
+    try {
+      exchange = await exchangeStokenForV2({ stoken: SToken, stuid, mid, deviceId },
+        (url, options) => fetchJson(url, options, '刷新 V2 Cookie'));
+    } catch (_) {
+      exchange = { refreshFailure: { reason: 'request_error', stuidPresent: !!stuid, midPresent: !!mid } };
+    }
+    const { ltokenV2, cookieTokenV2 } = exchange?.data || {};
+    const refreshFailure = exchange?.refreshFailure;
+    if (refreshFailure || !ltokenV2 || !cookieTokenV2) {
+      const failure = refreshFailure || { reason: 'incomplete_v2_cookie', stuidPresent: !!stuid, midPresent: !!mid };
+      if (!opts.quietFailure) logger.warn?.(`[HoYoGet][mhy] Cookie refresh failed: ${JSON.stringify(failure)}`);
       return {
         sendMsg: [`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`],
-        refreshFailure: { reason: 'missing_stoken', stuidPresent: !!stuid, midPresent: !!mid },
+        refreshFailure: failure,
       };
     }
-    const query = `?stoken=${encodeURIComponent(SToken)}`;
-    // 保证 Cookie 里 stuid/stoken/mid 齐全，缺了接口会判登录态失效
-    const cookieParts = [`stuid=${stuid}`, `stoken=${SToken}`];
-    if (mid) cookieParts.push(`mid=${mid}`);
-    const baseHeaders = { ...headers, Cookie: cookieParts.join(';') + ';' };
-    // getLTokenBySToken 用 client_type 5，getCookieAccountInfoBySToken 用 client_type 2
-    const getPassport = (path, clientType) => fetchJson(
-      `https://passport-api.mihoyo.com/account/auth/api/${path}${query}`,
-      { method: 'GET', headers: { ...baseHeaders, 'x-rpc-client_type': String(clientType) } },
-      '刷新 Cookie',
-    );
-    let Cookie, ltoken, ltuid;
-    const ltRes = await getPassport('getLTokenBySToken', 5);
-    if (ltRes.data?.ltoken) ltoken = ltRes.data.ltoken;
-    const ctRes = await getPassport('getCookieAccountInfoBySToken', 2);
-    if (ctRes.data?.cookie_token) Cookie = ctRes.data.cookie_token;
-    /* 回带的是通行证 uid，优先用它，避免 game_uid 当 ltuid 导致 genshin 校验失败 */
-    if (ctRes.data?.uid) ltuid = String(ctRes.data.uid);
-    else if (stuid) ltuid = stuid;
-    if (config().debug) {
-      logger.mark(`[refresh_cookies] LToken retcode=${ltRes?.retcode} Cookie retcode=${ctRes?.retcode}`);
+    const refreshedCk = formatV2Cookie({ stuid, stoken: SToken, mid, ltokenV2, cookieTokenV2 });
+    if (config().debug) logger.mark('[refresh_cookies] got V2 Cookie:', !!cookieTokenV2, 'ltoken_v2:', !!ltokenV2);
+    let sendMsg = [];
+    if (!opts.bindGenshinCookie) {
+      return { sendMsg, ltoken: ltokenV2, ltokenV2, cookieTokenV2, ck: refreshedCk };
     }
-    if (config().debug) logger.mark('[refresh_cookies] got Cookie:', !!Cookie, 'ltoken:', !!ltoken);
     if (!e.no_reply) e.no_reply = e.reply;
     /* 这里会把 e.reply 换成收集器；返回前必须还原，否则调用方后续出图时
        e.reply 仍然只把图片塞进这个临时数组，表现为“图渲染了但没发出去”。 */
     const oldReply = e.reply;
-    let sendMsg = [];
     const collectReply = msg => {
       // genshin 会把「绑定Cookie成功\n」「角色列表」「\n使用命令说明」这样
       // 一次性传过来，换行符就写在元素里，等的就是被原样拼成一条。
@@ -382,49 +371,16 @@ class mhy {
       else sendMsg.push(msg);
     };
     const restoreReply = () => { if (e.reply === collectReply) e.reply = oldReply; };
-    if (!Cookie || !ltoken) {
-      sendMsg.push(`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`);
-      if (config().debug) logger.mark('[refresh_cookies] failed for id:', id);
-      restoreReply();
-      const refreshFailure = {
-        reason: 'token_exchange_incomplete',
-        stuidPresent: !!stuid,
-        midPresent: !!mid,
-        ltokenRetcode: ltRes?.retcode ?? null,
-        ltokenStatus: ltRes?._status ?? null,
-        ltokenHtml: !!ltRes?._html,
-        ltokenReceived: !!ltoken,
-        cookieRetcode: ctRes?.retcode ?? null,
-        cookieStatus: ctRes?._status ?? null,
-        cookieHtml: !!ctRes?._html,
-        cookieTokenReceived: !!Cookie,
-      };
-      if (!opts.quietFailure) {
-        logger.warn?.(`[HoYoGet][mhy] Cookie refresh incomplete: ${JSON.stringify(refreshFailure)}`);
-      }
-      return { sendMsg, refreshFailure };
-    }
-    e.msg = `ltoken=${ltoken};ltuid=${ltuid ? ltuid : id};cookie_token=${Cookie}`;
-    if (!opts.bindGenshinCookie) {
-      if (config().debug) logger.mark('[refresh_cookies] 已跳过 genshin CK 绑定, id:', id);
-      restoreReply();
-      return { sendMsg, ltoken, ck: e.msg };
-    }
+    e.msg = refreshedCk;
     let bound = { ok: false, msgs: [] };
-    if (opts.mid && opts.cookieTokenV2 && opts.ltokenV2) {
-      const v2Ck =
-        `ltuid=${ltuid || id};account_mid_v2=${opts.mid};` +
-        `cookie_token_v2=${opts.cookieTokenV2};ltoken_v2=${opts.ltokenV2};ltmid_v2=${opts.mid};`;
-      bound = await this.tryBindGenshinCookie(e, v2Ck);
-      if (config().debug) logger.mark('[refresh_cookies] v2 CK 结果:', bound.ok, 'id:', id);
-    }
-    if (!bound.ok) bound = await this.tryBindGenshinCookie(e, e.msg);
+    bound = await this.tryBindGenshinCookie(e, e.msg);
+    if (config().debug) logger.mark('[refresh_cookies] v2 CK 结果:', bound.ok, 'id:', id);
     if (bound.ok) sendMsg.push(...bound.msgs);
     else if (config().debug)
       logger.mark('[refresh_cookies] genshin CK 未绑定成功，不影响 xhh 自身数据, id:', id);
     if (config().hbxx) sendMsg = sendMsg.filter(m => typeof m === 'string' && m);
     restoreReply();
-    return { sendMsg, ltoken, ck: e.msg };
+    return { sendMsg, ltoken: ltokenV2, ltokenV2, cookieTokenV2, ck: refreshedCk };
   }
 
   //试一次 genshin 的 CK 绑定，并把回复收下来自己判断成败。

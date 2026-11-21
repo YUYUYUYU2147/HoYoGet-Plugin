@@ -509,15 +509,7 @@ async function zzzGet(e, uid, ck, type, query, extraHeaders = {}, retried = fals
 }
 
 /** 从本插件 Stoken 里找 ZZZ 条目：优先当前 UID，其次 nap_cn 条目，最后第一条带 ck 的 */
-/**
- * 用 Stoken 换新的 cookie_token。
- *
- * 米游社的凭据分两种：stoken 长期有效、cookie_token 短期（约 1 天）过期。
- * 所以 CK 报 -100 时，只要本机还留着 stoken，就能把 cookie_token 重新换出来，
- * 不必让用户重新扫码。
- *
- * 返回新 CK 字符串；没有 stoken 或换取失败时返回 null。
- */
+/** 用 stoken 按当前通行证协议换取新 V2 Cookie。 */
 async function refreshCkByStoken(qq, uid = '') {
   const hit = findZzzStokenEntry(qq, uid)
   if (!hit) return null
@@ -529,22 +521,18 @@ async function refreshCkByStoken(qq, uid = '') {
   /* 米游社通行证 uid 与游戏 uid 不是同一个值：换票接口按通行证 uid 校验，
      ck_stoken 里的 stuid 通常是游戏 uid，必须优先取字段里的 stuid。 */
   const stuid = String(entry.stuid || '') || (raw.match(/stuid=(\d+)/) || [])[1]
-  /* 换票接口的 uid 参数要 game_uid（yaml 的条目键），传通行证 uid 取不到 Cookie；
-     ltuid 仍用通行证 uid，两者不能混用。 */
-  const ticketUid = String(hit[0] || uid || '') || stuid
-  if (!stoken || !ticketUid) return null
+  const mid = String(entry.mid || (raw.match(/(?:^|;\s*)mid=([^;]+)/) || [])[1] || '')
+  if (!stoken || !stuid || !mid) return null
   try {
-    const headers = { 'User-Agent': 'Mozilla/5.0', Cookie: raw }
-    const [cookieRes, ltokenRes] = await Promise.all([
-      mhyFetch(`https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken?stoken=${encodeURIComponent(stoken)}&uid=${encodeURIComponent(ticketUid)}`, { headers }).then(r => r.json()),
-      mhyFetch('https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken', { headers }).then(r => r.json()).catch(() => ({})),
-    ])
-    const cookieToken = cookieRes?.data?.cookie_token
-    if (!cookieToken) return null
-    const ltoken = ltokenRes?.data?.ltoken || entry.ltoken || ''
-    const ck = ltoken
-      ? `ltoken=${ltoken};ltuid=${stuid};cookie_token=${cookieToken};account_id=${stuid};`
-      : `stuid=${stuid};stoken=${stoken};cookie_token=${cookieToken};account_id=${stuid};`
+    const event = { user_id: String(qq), reply: () => {} }
+    const baseCk = raw || `stuid=${stuid};stoken=${stoken};mid=${mid};`
+    const refreshed = await mhy.refresh_cookies(event, mhy.getHeaders(event, baseCk), stoken, stuid, {
+      bindGenshinCookie: false,
+      stuid,
+      mid,
+    })
+    if (!refreshed?.cookieTokenV2 || !refreshed?.ltokenV2 || !refreshed.ck) return null
+    const ck = refreshed.ck
     /* 回写 MysUsers，下次就不用再换一次 */
     try {
       const sqlite3 = (await import('sqlite3')).default
@@ -554,7 +542,7 @@ async function refreshCkByStoken(qq, uid = '') {
       })
       db.close(() => {})
     } catch (_) { /* 回写失败不影响本次使用 */ }
-    logger.mark?.(`[HoYoGet][zzz_panel] 已用 Stoken 刷新 CK（ltuid=${stuid}）`)
+    logger.mark?.(`[HoYoGet][zzz_panel] 已用 Stoken 刷新 V2 CK（ltuid=${stuid}）`)
     return ck
   } catch (err) {
     logger.debug?.(`[HoYoGet][zzz_panel] Stoken 刷新失败：${err?.message || err}`)
@@ -5201,7 +5189,7 @@ export class zzz_panel_list extends plugin {
       }
     })() : null
     // 完整 cookie 优先；只有 stoken 的条目先留给 genshin，失败后再兜底
-    if (stokenCk && /cookie_token=/.test(stokenCk.default.ck)) return enrichCkDevice(stokenCk)
+    if (stokenCk && /cookie_token(?:_v2)?=/.test(stokenCk.default.ck)) return enrichCkDevice(stokenCk)
 
     // 3) genshin NoteUser
     try {

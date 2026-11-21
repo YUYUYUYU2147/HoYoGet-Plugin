@@ -9,13 +9,15 @@ test('prefers stoken_v2, then retries stoken if refresh fails', async () => {
     { name: 'stoken_v2', token: 'v2' },
   ], async token => {
     attempted.push(token)
-    return token === 'legacy' ? { ltoken: 'ltoken', ck: 'cookie' } : { sendMsg: ['failed'] }
+    return token === 'legacy'
+      ? { ltokenV2: 'ltoken', cookieTokenV2: 'cookie-token', ck: 'cookie' }
+      : { sendMsg: ['failed'] }
   })
 
   assert.deepEqual(attempted, ['v2', 'legacy'])
   assert.equal(outcome.token, 'legacy')
   assert.equal(outcome.attempts, 2)
-  assert.equal(outcome.result.ltoken, 'ltoken')
+  assert.equal(outcome.result.ltokenV2, 'ltoken')
 })
 
 test('stops after a successful v2 refresh', async () => {
@@ -25,7 +27,7 @@ test('stops after a successful v2 refresh', async () => {
     { name: 'stoken_v2', token: 'v2' },
   ], async token => {
     attempted.push(token)
-    return { ltoken: 'ltoken', ck: 'cookie' }
+    return { ltokenV2: 'ltoken', cookieTokenV2: 'cookie-token', ck: 'cookie' }
   })
 
   assert.deepEqual(attempted, ['v2'])
@@ -41,7 +43,7 @@ test('retries the alternate token after a request error', async () => {
   ], async token => {
     attempted.push(token)
     if (token === 'v2') throw new Error('temporary request failure')
-    return { ltoken: 'ltoken', ck: 'cookie' }
+    return { ltokenV2: 'ltoken', cookieTokenV2: 'cookie-token', ck: 'cookie' }
   })
 
   assert.deepEqual(attempted, ['v2', 'legacy'])

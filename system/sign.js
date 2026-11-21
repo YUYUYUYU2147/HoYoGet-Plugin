@@ -26,6 +26,14 @@ function cookiePart(ck = '', key) {
     return m ? m[1] : '';
 }
 
+function hasCookieToken(ck = '') {
+    return /(?:^|;\s*)cookie_token(?:_v2)?=/.test(String(ck));
+}
+
+function hasLToken(ck = '') {
+    return /(?:^|;\s*)ltoken(?:_v2)?=/.test(String(ck));
+}
+
 function parseCookie(ck = '') {
     const map = {};
     String(ck).split(';').forEach(pair => {
@@ -118,76 +126,29 @@ const COOKIE_TOKEN_TTL = 10 * 60 * 1000
 async function ensureCookieToken(e, ck, entry = null, force = false) {
     if (!ck) return ck
     const map = parseCookie(ck)
-    const stuid = entry?.stuid || map.stuid || map.ltuid || map.account_id
+    const stuid = entry?.stuid || map.stuid || map.ltuid_v2 || map.account_id_v2 || map.ltuid || map.account_id
     const stoken = entry?.stoken || map.stoken
     if (!stuid || !stoken) return ck
-    /* 以前这里是「ck 里有 cookie_token 就直接返回」，等于把 ck_stoken 里的旧 token 当成可用凭证。
-       典型情形：ck_stoken 存的是 ltoken;ltuid;cookie_token;stuid;mid 这种（没有 stoken 字段），
-       里面那个 cookie_token 可能是很久以前换的，过期后 bbs-api 只回 -100，整轮签到被显示成
-       「登录失效」。旧 token 是否过期本地无从判断，所以只要还有 stoken，就先换一份新的；
-       换不出来（stoken 失效/风控/网络异常）再退回手上这份，能不能签上交给 bbs-api 判定。 */
+    /* 有 stoken 时总是换一份当前 V2 Cookie；本地无法判断旧 cookie_token_v2 是否过期。 */
     const tokenKey = stuid + ':' + crypto.createHash('md5').update(String(stoken)).digest('hex')
-    const withToken = (cookieToken, ltoken) => {
-        const out = { ...map }
-        out.stuid = stuid
-        out.stoken = stoken
-        out.cookie_token = cookieToken
-        out.account_id = out.account_id || stuid
-        if (entry?.mid) out.mid = entry.mid
-        if (ltoken) {
-            out.ltoken = ltoken
-            out.ltuid = stuid
-        }
-        return buildCookie(out)
-    }
     if (!force) {
         const hit = cookieTokenCache.get(tokenKey)
-        if (hit && Date.now() - hit.at < COOKIE_TOKEN_TTL) return withToken(hit.cookie_token, hit.ltoken)
+        if (hit && Date.now() - hit.at < COOKIE_TOKEN_TTL) return hit.ck
     }
-    /* 这两个 passport 接口认的是 Cookie 里的 stuid/stoken/mid：只把 stoken 拼进 query 会回
-       -100「登录状态失效」—— 「stoken 已过期」的误判就是这么来的。 */
-    const exchangeCk = buildCookie({ stuid, stoken, mid: entry?.mid || map.mid || '' })
-    // 每个请求独立超时：之前两个接口共用一个 10s 计时器，第一个慢一点第二个就会被 abort
-    const requestJson = async url => {
-        const controller = new AbortController()
-        const timer = setTimeout(() => controller.abort(), 12000)
-        try {
-            const headers = { ...mhy.getHeaders(e, exchangeCk), Cookie: exchangeCk }
-            const resp = await mhyFetch(url, { method: 'GET', headers, signal: controller.signal })
-            const text = await resp.text()
-            try {
-                return JSON.parse(text)
-            } catch (err) {
-                // 被风控拦下时米游社回的是 HTML 拦截页，硬解析会抛 SyntaxError
-                const head = String(text || '').trim().slice(0, 80)
-                logger.mark('[HoYoGet][sign] 返回非 JSON，status=' + resp.status + ' body=' + head)
-                return { retcode: -1, message: head.startsWith('<') ? '米游社返回拦截页，请稍后重试' : '接口返回异常' }
-            }
-        } finally {
-            clearTimeout(timer)
-        }
-    }
+    const mid = entry?.mid || map.mid || map.account_mid_v2 || ''
+    const exchangeCk = buildCookie({ stuid, stoken, mid })
     try {
-        // 用 URLSearchParams 拼接查询串：直接写 'stoken=' + encodeURIComponent(...) 时，
-        // 隐私扫描会把「参数名 + 引号 + 字符串拼接」误判成 stoken 赋值，改用构造器既避免误报，
-        // 也省掉手工编码。
-        // 新版 passport 接口：query 只带 stoken，uid 用 Cookie 里的通行证 uid；
-        // 老的 api-takumi 接口对 v2 stoken 会返回 -200/-100「登录状态失效」。
-        const cookieQuery = new URLSearchParams({ stoken: String(stoken ?? '') })
-        const cookieRes = await requestJson(`https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken?${cookieQuery}`)
-        const cookieToken = cookieRes?.data?.cookie_token
-        // bbs-api 社区签到同时认 stoken 和 cookie_token：缺 stoken → 1034 无验证参数，缺 cookie_token → -100
-        if (cookieToken) {
-            let ltoken = entry?.ltoken || map.ltoken
-            if (!ltoken) {
-                const ltokenRes = await requestJson(`https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken?${cookieQuery}`)
-                ltoken = ltokenRes?.data?.ltoken || ''
-            }
-            cookieTokenCache.set(tokenKey, { at: Date.now(), cookie_token: cookieToken, ltoken })
-            if (config().debug) logger.mark('[HoYoGet][sign] ensureCookieToken retcode=' + cookieRes?.retcode + ' cookieToken=' + !!cookieToken + ' ltoken=' + !!ltoken)
-            return withToken(cookieToken, ltoken)
+        const result = await mhy.refresh_cookies(e, mhy.getHeaders(e, exchangeCk), stoken, stuid, {
+            bindGenshinCookie: false,
+            stuid,
+            mid,
+        })
+        if (result?.cookieTokenV2 && result?.ltokenV2 && result?.ck) {
+            cookieTokenCache.set(tokenKey, { at: Date.now(), ck: result.ck })
+            if (config().debug) logger.mark('[HoYoGet][sign] ensureCookieToken V2 refresh succeeded')
+            return result.ck
         }
-        if (config().debug) logger.mark('[HoYoGet][sign] ensureCookieToken 失败 retcode=' + cookieRes?.retcode + ' msg=' + cookieRes?.message)
+        if (config().debug) logger.mark('[HoYoGet][sign] ensureCookieToken V2 refresh failed')
     } catch (err) {
         if (config().debug) logger.mark('[HoYoGet][sign] refresh cookie_token failed: ' + err.message)
     }
@@ -257,7 +218,7 @@ async function MysSign(e, games = DEFAULT_SIGN_GAMES) {
                 // 逍遥这份带 stoken，可以现场换出新的 cookie_token，能换成就换掉。
                 if (v.stuid && v.stoken) {
                     const rebuilt = await ckForGameUid(e, game, v.uid, xiaoyaoCk(v), v);
-                    if (/cookie_token=/.test(rebuilt) && /ltoken=/.test(rebuilt)) {
+                    if (hasCookieToken(rebuilt) && hasLToken(rebuilt)) {
                         hit.ck = rebuilt;
                         if (v.region) hit.server = v.region;
                     }
@@ -537,17 +498,25 @@ function getBbsAccounts(e) {
         let ck = entry.ck_stoken || `stuid=${entry.stuid};stoken=${entry.stoken};${entry.mid ? `mid=${entry.mid};` : ''}`;
         /* 同通行证多条记录时保留带 cookie_token 的那条；ck_stoken 常只存 stuid+stoken，用条目字段补齐 */
         const prevEntry = accounts.get(String(entry.stuid))
-        const hasCookieToken = s => /(?:^|;\s*)cookie_token=/.test(s)
         if (prevEntry && hasCookieToken(prevEntry.ck) && !hasCookieToken(ck)) return
-        if (!hasCookieToken(ck) && entry.cookie_token) ck = ck + ';cookie_token=' + entry.cookie_token
-        if (!/(?:^|;\s*)ltoken=/.test(ck) && entry.ltoken) ck = ck + ';ltoken=' + entry.ltoken
-        if (!/(?:^|;\s*)ltuid=/.test(ck)) ck = ck + ';ltuid=' + entry.stuid
+        if (!hasCookieToken(ck) && (entry.cookie_token_v2 || entry.cookie_token)) {
+            const key = entry.cookie_token_v2 ? 'cookie_token_v2' : 'cookie_token'
+            ck = ck + `;${key}=${entry[key]}`
+        }
+        if (!hasLToken(ck) && (entry.ltoken_v2 || entry.ltoken)) {
+            const key = entry.ltoken_v2 ? 'ltoken_v2' : 'ltoken'
+            ck = ck + `;${key}=${entry[key]}`
+        }
+        if (!/(?:^|;\s*)(?:ltuid_v2|ltuid)=/.test(ck)) ck = ck + `;ltuid_v2=${entry.stuid}`
+        if (!/(?:^|;\s*)account_id_v2=/.test(ck) && /(?:^|;\s*)(?:ltoken_v2|cookie_token_v2)=/.test(ck)) {
+            ck = ck + `;account_id_v2=${entry.stuid}`
+        }
         // 全程固定 device_id：设备指纹一变，米游社立刻判风险设备 → 1034
         accounts.set(String(entry.stuid), {
             stuid: String(entry.stuid),
             ck,
             stoken: entry.stoken,
-            ltoken: entry.ltoken,
+            ltoken: entry.ltoken_v2 || entry.ltoken,
             mid: entry.mid,
             device_id: stableDeviceId(entry.stuid),
         });
@@ -1304,14 +1273,14 @@ async function ckForGameUid(e, game, uid, fallback, entry = null) {
     if (entry?.stuid && entry?.stoken) {
         const built = await ensureCookieToken(e, xiaoyaoCk(entry), entry);
         // 换齐了才算数：游戏签到要 ltoken 与 cookie_token 同时在
-        if (/cookie_token=/.test(built) && /ltoken=/.test(built)) return built;
+        if (hasCookieToken(built) && hasLToken(built)) return built;
     }
     // 先看 HoYoGet 自己那份 stoken —— 有些账号只在 data/Stoken 里绑过，逍遥那边没有条目，
     // 而库里缓存的 ck 可能早就过期了（genshin 那边 17 条实测有 6 条失效）。
     const own = getStokenEntry(e?.user_id, String(uid));
     if (own?.stuid && own?.stoken) {
         const built = await ensureCookieToken(e, xiaoyaoCk(own), own);
-        if (/cookie_token=/.test(built) && /ltoken=/.test(built)) return built;
+        if (hasCookieToken(built) && hasLToken(built)) return built;
     }
     const idx = await gameCkIndex();
     // 库里可能只有一具通行证、两边都没有 stoken 可换，只能用这份缓存。
@@ -1370,12 +1339,12 @@ function saveCkState() {
 /** 用 ck 本身当键（含 cookie_token，各自不同）；脱敏后写进日志也不泄露 */
 function ckKey(ck) {
     const m = parseCookie(ck);
-    return `${m.ltuid || m.account_id || '?'}:${(m.cookie_token || '').slice(-8)}`;
+    return `${m.ltuid_v2 || m.account_id_v2 || m.ltuid || m.account_id || '?'}:${(m.cookie_token_v2 || m.cookie_token || '').slice(-8)}`;
 }
 
 /** 之前验过的结论：true 有效 / false 失效 / undefined 还没验过 */
 function knownCkAlive(ck) {
-    if (!ck || !/cookie_token=/.test(ck)) return false;
+    if (!ck || !hasCookieToken(ck)) return false;
     return loadCkState().get(ckKey(ck));
 }
 
@@ -1399,7 +1368,7 @@ async function probeCkAlive(ck) {
  * 验不出来（网络问题/被风控）就当有效 —— 宁可多报一次错，不能误杀好凭证。
  */
 async function markCkIfDead(ck, game) {
-    if (!ck || !/cookie_token=/.test(ck)) return false;
+    if (!ck || !hasCookieToken(ck)) return false;
     const key = ckKey(ck);
     const known = loadCkState().get(key);
     if (known !== undefined) return !known;
@@ -1476,7 +1445,7 @@ async function getGenshinCks() {
                 ltuid: String(r.ltuid || ''),
                 ck: String(r.ck || ''),
                 uids: (() => { try { return JSON.parse(r.uids || '{}'); } catch { return {}; } })(),
-            })).filter(r => r.ltuid && /cookie_token=/.test(r.ck));
+            })).filter(r => r.ltuid && hasCookieToken(r.ck));
         } finally { db.close(); }
     } catch (err) {
         if (config().debug) logger.mark(`[HoYoGet][genshin_ck] 读取失败: ${err.message}`);
@@ -1491,7 +1460,7 @@ async function getGenshinCks() {
  * 缺 cookie_token 的不探 —— 那种 ck 探出来的 -100 是假的。
  */
 async function probeCk(ck) {
-    if (!ck || !/cookie_token=/.test(ck)) return { state: 'unknown', retcode: null };
+    if (!ck || !hasCookieToken(ck)) return { state: 'unknown', retcode: null };
     try {
         const res = await mhyFetch(
             'https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie?game_biz=hk4e_cn',
@@ -1573,10 +1542,10 @@ async function bbsSignCks(e, cks) {
         stuid: String(c.ltuid || ''),
         ck: c.ck,
         stoken: (String(c.ck).match(/stoken=([^;]+)/) || [])[1] || '',
-        ltoken: (String(c.ck).match(/ltoken=([^;]+)/) || [])[1] || '',
+        ltoken: cookiePart(c.ck, 'ltoken_v2') || cookiePart(c.ck, 'ltoken'),
         mid: '',
         device_id: stableDeviceId(String(c.ltuid || '')),
-    })).filter(a2 => a2.stuid && /cookie_token=/.test(a2.ck));
+    })).filter(a2 => a2.stuid && hasCookieToken(a2.ck));
     return bbsSignCore(e, accounts, '米游社社区签到（genshin 侧 CK）');
 }
 
@@ -1890,7 +1859,7 @@ async function zd_MysSign(qqs) {
                 if (hit) {
                     if (v.stuid && v.stoken) {
                         const rebuilt = await ckForGameUid(e, game, v.uid, xiaoyaoCk(v), v);
-                        if (/cookie_token=/.test(rebuilt) && /ltoken=/.test(rebuilt)) {
+                        if (hasCookieToken(rebuilt) && hasLToken(rebuilt)) {
                             hit.ck = rebuilt;
                             if (v.region) hit.server = v.region;
                         }
@@ -1903,7 +1872,7 @@ async function zd_MysSign(qqs) {
             // 只绑了游戏 uid、没在本插件留凭证的，凭证过期后每次签到都白报一遍错，
             // 还把「成功 x/y」的分母撑大。没验过的先留着，真签不动时再验。
             const usable = targets.filter(
-                t => t.ck && /cookie_token=/.test(t.ck) && knownCkAlive(t.ck) !== false
+                t => t.ck && hasCookieToken(t.ck) && knownCkAlive(t.ck) !== false
             );
             const dropped = targets.length - usable.length;
             if (dropped && config().debug) {

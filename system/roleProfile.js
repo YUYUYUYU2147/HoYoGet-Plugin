@@ -127,7 +127,7 @@ async function upgradeCk(e, ck, entry) {
         /* 与 mys.req.err 处理器共用 TL.js 的换 token 实现，避免两套逻辑各换各的 */
         const { ensureCookieToken } = await import('../../apps/common/TL.js');
         const got = await ensureCookieToken(e, ck, entry);
-        if (got && /cookie_token=/.test(got)) next = got;
+        if (got && /cookie_token(?:_v2)?=/.test(got)) next = got;
     } catch (err) {
         logger.debug?.('[HoYoGet][资料] stoken 换 cookie_token 失败：' + (err?.message || err));
     }
@@ -167,8 +167,10 @@ export async function getRoleProfile(e, uid, game, auth = {}) {
             if (bh3Headers) {
                 const acc = getAccount(e.user_id, uid) || {}
                 const ck = String(bh3Headers.Cookie || '')
-                if (acc.ltoken && !/ltoken=/.test(ck)) {
-                    bh3Headers = { ...bh3Headers, Cookie: `ltoken=${acc.ltoken};ltuid=${acc.stuid || ''};${ck}` }
+                const ltoken = acc.ltoken_v2 || acc.ltoken;
+                if (ltoken && !/ltoken(?:_v2)?=/.test(ck)) {
+                    const key = acc.ltoken_v2 ? 'ltoken_v2' : 'ltoken';
+                    bh3Headers = { ...bh3Headers, Cookie: `${key}=${ltoken};ltuid_v2=${acc.stuid || ''};${ck}` }
                 }
             }
             res = bh3Headers
@@ -196,7 +198,7 @@ export async function getRoleProfile(e, uid, game, auth = {}) {
             }
             // 只有含 ltoken/cookie_token 的完整 ck 能直接用于 record 接口；
             // 只存了 stuid/stoken 的条目拿去请求会得到 -100，不能用来重试
-            const ckUsable = /ltoken=/.test(ownCk) && /cookie_token=/.test(ownCk)
+            const ckUsable = /ltoken(?:_v2)?=/.test(ownCk) && /cookie_token(?:_v2)?=/.test(ownCk)
             /* 设备指纹只有插件通道带得上（mhy.getHeaders 会读 data/fp/<qq>.yaml），
                所以优先用该账号自己的 ck 走插件通道；存档里只有 stoken 时先换出 cookie_token，
                不能直接退化到 genshin —— 那条路用的是随机设备指纹，绝区零 index 会稳定 10041。 */

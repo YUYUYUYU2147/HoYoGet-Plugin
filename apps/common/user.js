@@ -12,6 +12,7 @@ import {
     render
 } from '#HoYoGet';
 import { getRoleProfile } from '../../system/roleProfile.js';
+import { buildQrLoginHeaders, QR_CREATE_URL, QR_STATUS_URL } from '../../system/passport_auth.js';
 import { refreshWithStokenCandidates } from '../../system/stoken_refresh.js';
 import YAML from 'yaml';
 import fs from 'fs';
@@ -337,7 +338,7 @@ export class user extends plugin {
             return true;
         }
 
-        let url = 'https://passport-api.mihoyo.com/account/ma-cn-passport/app/createQRLogin'; //获取二维码
+        let url = QR_CREATE_URL;
         // const app_id = 2;
         /**
         1 《崩坏3》
@@ -349,7 +350,8 @@ export class user extends plugin {
          * 
          */
 
-        let headers = mhy.getHeaders(e);
+        const qrDeviceId = mhy.getDeviceGuid().replace(/-/g, '').toUpperCase();
+        let headers = buildQrLoginHeaders(qrDeviceId);
 
         let body = {
             // app_id: app_id,
@@ -361,12 +363,14 @@ export class user extends plugin {
             body: JSON.stringify(body),
         }, '创建扫码二维码');
 
-        if (!res?.data?.url || !res?.data?.ticket) {
+        const sm_url = res?.data?.url;
+        let ticket = res?.data?.ticket || '';
+        if (!ticket && sm_url) {
+            try { ticket = new URL(sm_url).searchParams.get('ticket') || ''; } catch (_) { /* 非标准 URL */ }
+        }
+        if (!sm_url || !ticket) {
             return e.reply(`创建二维码失败：${res?.message || '接口返回异常，请稍后重试'}`, true);
         }
-
-        const sm_url = res.data.url;
-        let ticket = res.data.ticket
         
         let img = segment.image(
             (await QR.toDataURL(sm_url)).replace(
@@ -388,7 +392,7 @@ export class user extends plugin {
         if (re?.data?.message_id) re.message_id = re?.data?.message_id;
         await sleep(2000);
 
-        url = 'https://passport-api.mihoyo.com/account/ma-cn-passport/app/queryQRLoginStatus'; //查询二维码状态
+        url = QR_STATUS_URL;
         body = {ticket};
         let zt;
         now_time = moment(new Date()).format('YYYY-MM-DD HH:mm:ss');
@@ -406,44 +410,44 @@ export class user extends plugin {
             }, '查询扫码状态');
             
                             
-            if (res?.retcode != 0) return e.reply(res?._html ? '米游社返回拦截页，扫码绑定失败。请稍后重试或换网络环境。' : '二维码已过期~', true);
-            if (res.data.status == 'Init') continue;
-            if (res.data.status == 'Scanned' && !zt) {
+            if (res?.retcode != null && Number(res.retcode) !== 0) {
+                return e.reply(res?._html ? '米游社返回拦截页，扫码绑定失败。请稍后重试或换网络环境。' : (res?.message || '二维码已过期~'), true);
+            }
+            const qrStatus = res?.data?.status || res?.data?.stat;
+            if (qrStatus === 'Init') continue;
+            if (qrStatus === 'Scanned' && !zt) {
                 zt = true;
                 if (re?.message_id) recallMsg(e, re.message_id);
                 e.reply('二维码已被扫，请确认登录~', true);
             }
-            
-            if (res.data.status == 'Confirmed') {
-                if (config().debug) logger.mark('[sm] confirmed, stuid:', res.data.user_info.aid || res.data.user_info.uid || res.data.user_info.account_id);
+            if (qrStatus === 'Expired') return e.reply('二维码已过期~', true);
+
+            if (qrStatus === 'Confirmed') {
+                const userInfo = res?.data?.user_info || {};
+                const tokens = Array.isArray(res?.data?.tokens) ? res.data.tokens : [];
+                if (config().debug) logger.mark('[sm] confirmed, stuid:', userInfo.aid || userInfo.uid || userInfo.account_id);
 
                 //stuid
-                const stuid = res.data.user_info.aid || res.data.user_info.uid || res.data.user_info.account_id
+                const stuid = userInfo.aid || userInfo.uid || userInfo.account_id
                 //mid
-                const mid = res.data.user_info.mid;
-                //扫码响应里若直接带了 v2 token，就原样透传给 genshin。
-                //没有就是没有——getCookieAccountInfoBySToken 换来的仍是 v1 字段，
-                //把 cookie_token 改名成 cookie_token_v2 只会让 genshin 走 flagV2
-                //分支拿 v1 的值去校验，比走老格式失败得更快。
-                const tk = n => res.data.tokens.find(i => i.name === n)?.token;
-                
-                const refreshOutcome = await refreshWithStokenCandidates(res.data.tokens, async token => {
+                const mid = userInfo.mid || '';
+                const refreshOutcome = await refreshWithStokenCandidates(tokens, async token => {
                     headers.Cookie = `stuid=${stuid};stoken=${token};mid=${mid};`;
                     return await mhy.refresh_cookies(e, headers, token, stuid, {
                         bindGenshinCookie: true,
                         mid,
-                        cookieTokenV2: tk("cookie_token_v2"),
-                        ltokenV2: tk("ltoken_v2"),
                         quietFailure: true
                     });
                 });
                 const SToken = refreshOutcome.token;
-                const { sendMsg = [], ltoken } = refreshOutcome.result || {};
+                const { sendMsg = [] } = refreshOutcome.result || {};
+                const { ltokenV2, cookieTokenV2, ck: refreshedCk } = refreshOutcome.result || {};
                 if (refreshOutcome.result?.refreshFailure) {
                     logger.warn?.(`[HoYoGet][mhy] QR token refresh failed after ${refreshOutcome.attempts} attempt(s): ${JSON.stringify(refreshOutcome.result.refreshFailure)}`);
                 }
                 let data_ = {};
-                if (SToken && stuid && mid && ltoken) {
+                if (SToken && stuid && mid && ltokenV2 && cookieTokenV2) {
+                    headers = mhy.getHeaders(e, `stuid=${stuid};stoken=${SToken};mid=${mid};`);
                     res = await api(e, {
                         type: 'GameRoles',
                         headers: headers
@@ -460,9 +464,14 @@ export class user extends plugin {
                                 uid: v.game_uid,
                                 stuid: stuid,
                                 stoken: SToken,
-                                ck_stoken: `stuid=${stuid};stoken=${SToken};mid=${mid};`,
+                                ck_stoken: refreshedCk,
                                 mid: mid,
-                                ltoken: ltoken,
+                                ltoken_v2: ltokenV2,
+                                cookie_token_v2: cookieTokenV2,
+                                ltuid_v2: stuid,
+                                account_id_v2: stuid,
+                                ltmid_v2: mid,
+                                account_mid_v2: mid,
                                 game_biz: v.game_biz,
                                 region_name: v.region_name,
                                 region: v.region,
@@ -541,7 +550,8 @@ export class user extends plugin {
             const mid = String(ck || '').match(/mid=([^;]+)/)?.[1] || '';
             const {
                 sendMsg,
-                ltoken,
+                ltokenV2,
+                cookieTokenV2,
                 ck: refreshedCk
             } = await mhy.refresh_cookies(e, headers, SToken, k, {
                 bindGenshinCookie: true,
@@ -554,25 +564,29 @@ export class user extends plugin {
                 /* 按 game_uid 精确写回。同一 stuid 下可能有多个游戏，
                    用 stoken 匹配会把这一轮刷出来的 ltoken 写到所有游戏上。 */
                 if (data[k] && data[k].stoken == SToken) {
-                    if (ltoken) data[k].ltoken = ltoken;
-                    /* cookie_token 同样要写回：米游社 record 接口认的是它，
-                       只更新 ltoken 时旧 cookie_token 过期会持续返回 -100。 */
-                    const nextCookieToken = String(refreshedCk || '').match(/cookie_token=([^;]+)/)?.[1];
-                    if (nextCookieToken) data[k].cookie_token = nextCookieToken;
+                    if (ltokenV2) data[k].ltoken_v2 = ltokenV2;
+                    if (cookieTokenV2) data[k].cookie_token_v2 = cookieTokenV2;
+                    if (ltokenV2 || cookieTokenV2) {
+                        data[k].ltuid_v2 = String(data[k].stuid || data[k].ltuid || '');
+                        data[k].account_id_v2 = data[k].ltuid_v2;
+                        data[k].ltmid_v2 = String(data[k].mid || '');
+                        data[k].account_mid_v2 = data[k].ltmid_v2;
+                    }
                     /* ck_stoken 才是取数时提交的整串 cookie，字段级更新不传导，
                        这里同步替换，避免刷新后继续用旧 cookie_token 请求。 */
-                    if (data[k].ck_stoken) {
-                        if (ltoken) data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'ltoken', ltoken);
-                        if (nextCookieToken) data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'cookie_token', nextCookieToken);
+                    if (refreshedCk) data[k].ck_stoken = refreshedCk;
+                    else if (data[k].ck_stoken) {
+                        if (ltokenV2) data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'ltoken_v2', ltokenV2);
+                        if (cookieTokenV2) data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'cookie_token_v2', cookieTokenV2);
                         /* 取数接口（getUserGameRolesByCookie / record 等）只认 ltuid/account_id，
                            只有 stuid= 会被判「登录状态失效 -100」。这里补齐通行证 uid。 */
                         const ltuid = String(data[k].stuid || data[k].ltuid || '');
                         if (ltuid) {
-                            data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'ltuid', ltuid);
-                            data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'account_id', ltuid);
+                            data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'ltuid_v2', ltuid);
+                            data[k].ck_stoken = mergeCookieToken(data[k].ck_stoken, 'account_id_v2', ltuid);
                         }
                     }
-                    refreshOk = Boolean(ltoken || nextCookieToken);
+                    refreshOk = Boolean(ltokenV2 && cookieTokenV2);
                     if (refreshOk) kg = 1;
                 }
             }
