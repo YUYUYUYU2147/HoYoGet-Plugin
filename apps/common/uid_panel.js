@@ -254,8 +254,8 @@ async function fillProfiles(games, stoken, qq) {
     const memoryAvatar = readProfile(game.key, uid);
     const entry = stoken.entries[uid] || {};
     const cookie = String(entry.ck_stoken || '');
-    const hasCk = Boolean((entry.ltoken || /(?:^|;\s*)ltoken=/.test(cookie))
-      && (entry.cookie_token || /(?:^|;\s*)cookie_token=/.test(cookie)));
+    const hasCk = Boolean((entry.ltoken_v2 || entry.ltoken || /(?:^|;\s*)ltoken(?:_v2)?=/.test(cookie))
+      && (entry.cookie_token_v2 || entry.cookie_token || /(?:^|;\s*)cookie_token(?:_v2)?=/.test(cookie)));
     const hasSk = Boolean(entry.stoken || /(?:^|;\s*)stoken=/.test(cookie));
     let lastRefresh = '';
     try { lastRefresh = await redis.get(`HoYoGet:uid:ck-refresh:${qq}:${uid}`) || ''; } catch { /* 无刷新状态缓存 */ }

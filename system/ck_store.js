@@ -81,7 +81,9 @@ function cookieValue(ck, key) {
 function summarize(qq, uid, entry) {
   const game = gameOfEntry(entry)
   const ck = String(entry?.ck_stoken || '')
-  const hasCk = /cookie_token=/.test(ck) && /ltoken=/.test(ck)
+  const cookieToken = cookieValue(ck, 'cookie_token_v2') || cookieValue(ck, 'cookie_token')
+  const ltoken = cookieValue(ck, 'ltoken_v2') || cookieValue(ck, 'ltoken')
+  const hasCk = !!cookieToken && !!ltoken
   const hasSk = !!String(entry?.stoken || '')
   return {
     qq: String(qq),
@@ -93,9 +95,9 @@ function summarize(qq, uid, entry) {
     midMask: mask(entry?.mid, 4),
     hasCk,
     hasSk,
-    hasLtoken: !!String(entry?.ltoken || ''),
+    hasLtoken: !!String(entry?.ltoken_v2 || entry?.ltoken || ltoken),
     // ck 只回掩码，完整值走 /ck/get
-    ckMask: hasCk ? mask(cookieValue(ck, 'cookie_token'), 4) : '',
+    ckMask: hasCk ? mask(cookieToken, 4) : '',
     skMask: hasSk ? mask(entry?.stoken, 4) : '',
   }
 }
@@ -151,6 +153,9 @@ export function getAccount(qq, uid) {
     stuid: String(v?.stuid || ''),
     mid: String(v?.mid || ''),
     ltoken: String(v?.ltoken || ''),
+    ltoken_v2: String(v?.ltoken_v2 || ''),
+    cookie_token: String(v?.cookie_token || ''),
+    cookie_token_v2: String(v?.cookie_token_v2 || ''),
     stoken: String(v?.stoken || ''),
     ck_stoken: String(v?.ck_stoken || ''),
     game_biz: String(v?.game_biz || ''),
@@ -162,7 +167,7 @@ export function getAccount(qq, uid) {
  * 保存/更新一个账号。
  * @param {string} qq
  * @param {string} uid
- * @param {{ck?:string, stoken?:string, ltoken?:string, mid?:string, stuid?:string,
+ * @param {{ck?:string, stoken?:string, ltoken?:string, ltoken_v2?:string, cookie_token_v2?:string, mid?:string, stuid?:string,
  *          game_biz?:string, region_name?:string, region?:string}} patch
  */
 export function saveAccount(qq, uid, patch = {}) {
@@ -199,6 +204,10 @@ export function saveAccount(qq, uid, patch = {}) {
       if (ct) next.cookie_token = ct
       const lt = cookieValue(ck, 'ltoken')
       if (lt) next.ltoken = lt
+      const ctv2 = cookieValue(ck, 'cookie_token_v2')
+      if (ctv2) next.cookie_token_v2 = ctv2
+      const ltv2 = cookieValue(ck, 'ltoken_v2')
+      if (ltv2) next.ltoken_v2 = ltv2
     } else {
       // 当成 cookie_token 值
       const stuid = prevObj.stuid || ''
@@ -215,6 +224,8 @@ export function saveAccount(qq, uid, patch = {}) {
 
   setIf('stoken', patch.stoken)
   setIf('ltoken', patch.ltoken)
+  setIf('ltoken_v2', patch.ltoken_v2)
+  setIf('cookie_token_v2', patch.cookie_token_v2)
   setIf('mid', patch.mid)
   setIf('stuid', patch.stuid)
   setIf('game_biz', patch.game_biz)

@@ -114,7 +114,7 @@ function judgeFiles(items, invalid) {
     const hits = [];
     const unknown = [];
     for (const it of items) {
-        if (/cookie_token=/.test(it.ck)) {
+        if (/cookie_token(?:_v2)?=/.test(it.ck)) {
             // 以后若补上了 cookie_token，这里可以走探针；当前数据都走不到
             it.note = '待探针确认';
             unknown.push(it);

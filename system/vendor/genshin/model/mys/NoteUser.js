@@ -65,7 +65,7 @@ export class MysUser {
   }
 
   get hasCk() {
-    return /ltoken=|cookie_token=/.test(this.ck)
+    return /ltoken(?:_v2)?=|cookie_token(?:_v2)?=/.test(this.ck)
   }
 }
 

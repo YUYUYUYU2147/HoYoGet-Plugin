@@ -65,18 +65,19 @@ function parseJson(text) {
     return { retcode: -500, message: '接口返回非 JSON（疑似被风控拦截）' }
 }
 
-/** 能直接用于 record / ledger 的 Cookie 必须同时含 ltoken 与 cookie_token */
+/** 能直接用于 record / ledger 的 Cookie 必须同时含 ltoken 与 cookie_token（同代 V1 或 V2） */
 function usableCk(ck) {
     const s = String(ck || '')
-    return /ltoken=/.test(s) && /cookie_token=/.test(s)
+    return /ltoken(?:_v2)?=/.test(s) && /cookie_token(?:_v2)?=/.test(s)
 }
 
 /** 账本接口认 v1 Cookie，缺 account_id 会被判「未登录」 */
 function ledgerCookie(ck, ltuid) {
     let out = String(ck || '').trim()
     if (!out) return ''
-    if (ltuid && !/(^|;\s*)account_id=/.test(out)) {
-        out = out.replace(/;\s*$/, '') + '; account_id=' + ltuid + ';'
+    const accountField = /ltoken_v2=|cookie_token_v2=/.test(out) ? 'account_id_v2' : 'account_id'
+    if (ltuid && !new RegExp(`(^|;\\s*)${accountField}=`).test(out)) {
+        out = out.replace(/;\s*$/, '') + `; ${accountField}=${ltuid};`
     }
     return out
 }
@@ -125,8 +126,7 @@ function pickAccount(qq, game, uid) {
  * 保证拿到可用的 Cookie。
  *
  * 扫码登录存档里常见只有 stoken（ck_stoken 里是 stuid/stoken/mid），
- * 这种串过不了 record 与账本接口。此时用 stoken 在线换 ltoken 与
- * cookie_token，换到后写回存档，后续请求直接复用。
+ * 这种串过不了 record 与账本接口。此时用 stoken 在线换 V2 Cookie，写回存档。
  */
 async function ensureCookie(e, acc) {
     const raw = String(acc?.ck_stoken || '')
@@ -141,33 +141,26 @@ async function ensureCookie(e, acc) {
 
     const mid = String(acc?.mid || '')
     const baseCookie = `stuid=${stuid};stoken=${stoken};mid=${mid}`
-    const headers = { ...mhy.getHeaders(e, baseCookie, false), Cookie: baseCookie }
-
-    let ltoken = ''
-    let cookieToken = ''
-    let ltuid = stuid
+    let result
     try {
-        const r1 = await mhyFetch('https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken', {
-            method: 'GET',
-            headers,
-        }).then(r => r.json())
-        ltoken = String(r1?.data?.ltoken || '')
-        const r2 = await mhyFetch(
-            `https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken?stoken=${stoken}&uid=${stuid}`,
-            { method: 'GET', headers }
-        ).then(r => r.json())
-        cookieToken = String(r2?.data?.cookie_token || '')
-        if (r2?.data?.uid) ltuid = String(r2.data.uid)
+        result = await mhy.refresh_cookies(e, mhy.getHeaders(e, baseCookie), stoken, stuid, {
+            bindGenshinCookie: false,
+            stuid,
+            mid,
+        })
     } catch (err) {
         globalThis.logger?.debug?.(`[HoYoGet][mys] 换取 Cookie 失败: ${err?.message || err}`)
     }
 
-    if (!ltoken || !cookieToken) return raw
-
-    const ck = `ltoken=${ltoken};ltuid=${ltuid};cookie_token=${cookieToken};stuid=${ltuid};mid=${mid}`
+    if (!result?.ltokenV2 || !result?.cookieTokenV2 || !result?.ck) return raw
+    const ck = result.ck
     ckCache.set(stuid, { ck, time: Date.now() })
     try {
-        saveAccount(acc.qq, acc.uid, { ck })
+        saveAccount(acc.qq, acc.uid, {
+            ck,
+            ltoken_v2: result.ltokenV2,
+            cookie_token_v2: result.cookieTokenV2,
+        })
     } catch {
         /* 写盘失败只影响下次复用，不影响本次查询 */
     }

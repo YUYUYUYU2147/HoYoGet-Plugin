@@ -172,8 +172,8 @@ function isSensitive(relative) {
 
 function redactText(content) {
   return content
-    .replace(/("(?:cookie|cookie_token|ck_stoken|stoken|ltoken|ltuid|mid|login_ticket|authkey|device_fp|device_id|password|secret|access.?token|refresh.?token)"\s*:\s*)("(?:\\.|[^"\\])*"|[^,}\r\n]+)/gi, '$1"[已脱敏]"')
-    .replace(/^([\s-]*(?:cookie|cookie_token|ck_stoken|stoken|ltoken|ltuid|mid|login_ticket|authkey|device_fp|device_id|password|secret|access.?token|refresh.?token)\s*:\s*).+$/gim, '$1[已脱敏]');
+    .replace(/("(?:cookie|cookie_token(?:_v2)?|ck_stoken|stoken(?:_v2)?|ltoken(?:_v2)?|ltuid(?:_v2)?|account_id(?:_v2)?|account_mid_v2|ltmid_v2|mid|login_ticket|authkey|device_fp|device_id|password|secret|access.?token|refresh.?token)"\s*:\s*)("(?:\\.|[^"\\])*"|[^,}\r\n]+)/gi, '$1"[已脱敏]"')
+    .replace(/^([\s-]*(?:cookie|cookie_token(?:_v2)?|ck_stoken|stoken(?:_v2)?|ltoken(?:_v2)?|ltuid(?:_v2)?|account_id(?:_v2)?|account_mid_v2|ltmid_v2|mid|login_ticket|authkey|device_fp|device_id|password|secret|access.?token|refresh.?token)\s*:\s*).+$/gim, '$1[已脱敏]');
 }
 
 function inside(root, file) {

@@ -236,13 +236,15 @@ const LEDGER_API = {
     },
 };
 
-/** 账本接口认 v1 Cookie（ltoken/ltuid/cookie_token/account_id），缺 account_id 会被判「未登录」 */
+/** 账本接口使用完整 V1/V2 Cookie；对应账号 ID 字段缺失时会被判「未登录」 */
 function ledgerCookie(auth) {
     let ck = String(auth?.ckInfo?.ck || '').trim();
     const ltuid = String(auth?.ckInfo?.ltuid || '');
     if (!ck) return '';
-    if (ltuid && !/(^|;\s*)account_id=/.test(ck)) {
-        ck = ck.replace(/;\s*$/, '') + '; account_id=' + ltuid + ';';
+    const v2 = /ltoken_v2=|cookie_token_v2=/.test(ck);
+    const accountField = v2 ? 'account_id_v2' : 'account_id';
+    if (ltuid && !new RegExp(`(^|;\\s*)${accountField}=`).test(ck)) {
+        ck = ck.replace(/;\s*$/, '') + `; ${accountField}=${ltuid};`;
     }
     return ck;
 }

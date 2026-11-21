@@ -31,48 +31,24 @@ function getEventText(e = {}) {
 }
 
 export async function ensureCookieToken(e, ck, entry = null, options = {}) {
-  /* record 接口要求 Cookie 同时带 stoken 与 cookie_token；很多 ck_stoken 里只有
-     早先换出来的 cookie_token（stoken 已被清掉），这种“看起来完整”的旧 ck
-     就是 10001/-100 的来源。缺 stoken 时不能直接返回，得用 entry.stoken 重换。 */
-  const hasCookieToken = /(?:^|;\s*)cookie_token=/.test(ck || '');
+  /* V2 Cookie 必须包含 stoken 才能续期；旧字段 cookie_token 不代表仍有效。 */
+  const hasCookieToken = /(?:^|;\s*)cookie_token_v2=/.test(ck || '');
   const hasStoken = /(?:^|;\s*)stoken=/.test(ck || '');
   if (!ck || (!options.forceRefresh && hasCookieToken && hasStoken)) return ck;
-  const stuid = entry?.stuid || cookiePart(ck, 'stuid') || cookiePart(ck, 'ltuid');
+  const stuid = entry?.stuid || cookiePart(ck, 'stuid') || cookiePart(ck, 'ltuid_v2') || cookiePart(ck, 'ltuid');
   const stoken = entry?.stoken || cookiePart(ck, 'stoken');
   if (!stuid || !stoken) return ck;
   try {
-    const mid = entry?.mid || cookiePart(ck, 'mid');
-    const baseHeaders = mhy.getHeaders(e, `stuid=${stuid};stoken=${stoken};${mid ? `mid=${mid};` : ''};`);
-    // 新版 passport 接口：query 只带 stoken，uid 用通行证 uid；老的 api-takumi 对 v2 stoken 会报 -200
-    const query = `?stoken=${encodeURIComponent(stoken)}`;
-    const cookieRes = await fetch(`https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken${query}`, { method: 'GET', headers: { ...baseHeaders, 'x-rpc-client_type': '2' } }).then(r => r.json());
-    const ltokenRes = await fetch(`https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken${query}`, { method: 'GET', headers: { ...baseHeaders, 'x-rpc-client_type': '5' } }).then(r => r.json());
-    const cookieToken = cookieRes?.data?.cookie_token;
-    const ltoken = ltokenRes?.data?.ltoken || entry?.ltoken;
-    logger.mark(`[HoYoGet][ck] stuid=${stuid} ct=${cookieRes?.retcode} lt=${ltokenRes?.retcode} ck=${cookieToken?1:0} lk=${ltoken?1:0}`);
-    if (!cookieToken) return ck;
-    /* 米游社的 record 接口（体力组件/面板）除了 ltoken+cookie_token 之外，
-       还要求 Cookie 里保留 stoken 与 mid；只回 ltuid/account_id 会被判成
-       未登录（原神/星铁回 10001 Please login，绝区零回 -100）。所以把新
-       token 合并进原 Cookie，而不是用新 token 重建一份精简 Cookie。 */
-    const parts = new Map();
-    for (const pair of String(ck).split(';')) {
-      const idx = pair.indexOf('=');
-      if (idx <= 0) continue;
-      const key = pair.slice(0, idx).trim();
-      const value = pair.slice(idx + 1).trim();
-      if (key) parts.set(key, value);
+    const mid = entry?.mid || cookiePart(ck, 'mid') || cookiePart(ck, 'account_mid_v2');
+    const result = await mhy.refresh_cookies(e, mhy.getHeaders(e, `stuid=${stuid};stoken=${stoken};mid=${mid};`), stoken, stuid, {
+      bindGenshinCookie: false,
+      stuid,
+      mid,
+    });
+    if (result?.cookieTokenV2 && result?.ltokenV2 && result?.ck) {
+      logger.mark('[HoYoGet][ck] V2 Cookie refresh succeeded');
+      return result.ck;
     }
-    parts.set('stuid', stuid);
-    parts.set('stoken', stoken);
-    if (mid) parts.set('mid', mid);
-    if (ltoken) {
-      parts.set('ltoken', ltoken);
-      parts.set('ltuid', stuid);
-    }
-    parts.set('cookie_token', cookieToken);
-    if (!parts.get('account_id')) parts.set('account_id', stuid);
-    return [...parts].map(([key, value]) => `${key}=${value}`).join(';') + ';';
   } catch (err) {
     if (config().debug) logger.mark(`[HoYoGet][TL][bh3] refresh cookie_token failed: ${err.message}`);
   }
@@ -610,9 +586,10 @@ export class TL extends plugin {
       const stokenPath = `./plugins/HoYoGet-Plugin/data/Stoken/${auth.qq}.yaml`;
       try {
         yaml.set(stokenPath, `${auth.uid}.ck_stoken`, freshCk);
-        yaml.set(stokenPath, `${auth.uid}.cookie_token`, cookiePart(freshCk, 'cookie_token'));
-        const ltoken = cookiePart(freshCk, 'ltoken');
-        if (ltoken) yaml.set(stokenPath, `${auth.uid}.ltoken`, ltoken);
+        const cookieTokenV2 = cookiePart(freshCk, 'cookie_token_v2');
+        const ltokenV2 = cookiePart(freshCk, 'ltoken_v2');
+        if (cookieTokenV2) yaml.set(stokenPath, `${auth.uid}.cookie_token_v2`, cookieTokenV2);
+        if (ltokenV2) yaml.set(stokenPath, `${auth.uid}.ltoken_v2`, ltokenV2);
       } catch (err) {
         logger.debug?.(`[HoYoGet][TL][bh3] 保存刷新后的 CK 失败：${err?.message || err}`);
       }

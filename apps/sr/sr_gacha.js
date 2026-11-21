@@ -1917,23 +1917,19 @@ async function getSrAuthkeyForGacha(e, auth, entry, { allowNative = true, onNati
   return { authkey: out.authkey, cached: !!out.cached, source: 'native' }
 }
 
-/**
- * 用 stoken 换一次 fresh cookie_token，再拼出徽章接口认的 ck。
- *
- * 扫码登录只落盘 stoken 与（可能已过期的）cookie_token；徽章接口要求 ck 里同时有
- * account_id 与 cookie_token，直接拿 ck_stoken 去打 badge 只会回「未登录」。
- */
-async function exchangeCookieToken(stoken, stuid, mid) {
-  const params = new URLSearchParams({ stoken, uid: String(stuid) })
-  const url = "https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken?" + params
-  const { data } = await requestJson(url, {
-    headers: {
-      accept: "application/json, text/plain, */*",
-      Cookie: "stuid=" + stuid + ";stoken=" + stoken + ";mid=" + mid,
-    },
+/** 用当前通行证换票协议取得可用于徽章接口的 V2 Cookie。 */
+async function exchangeCookieToken(stoken, stuid, mid, qq) {
+  const e = { user_id: String(qq || ''), reply: () => {} }
+  const baseCookie = `stuid=${stuid};stoken=${stoken};mid=${mid};`
+  const result = await mhy.refresh_cookies(e, mhy.getHeaders(e, baseCookie), stoken, stuid, {
+    bindGenshinCookie: false,
+    stuid,
+    mid,
   })
-  if (Number(data?.retcode) !== 0) throw new Error(data?.message || "stoken 换取 cookie_token 失败")
-  return String(data?.data?.cookie_token || "")
+  if (!result?.cookieTokenV2 || !result?.ltokenV2 || !result.ck) {
+    throw new Error('stoken 换取 V2 Cookie 失败')
+  }
+  return result.ck
 }
 
 /**
@@ -1957,14 +1953,21 @@ async function buildSrStokenCookie(qq, uid) {
     if (!entry) return ""
     const stuid = String(entry.stuid || entry.ltuid || "")
     if (!stuid) return ""
-    let token = ""
-    try { token = await exchangeCookieToken(entry.stoken, stuid, String(entry.mid || "")) } catch { }
-    if (!token) token = String(entry.cookie_token || "")
-    if (!token) return ""
-    const parts = ["ltuid=" + stuid, "stuid=" + stuid, "cookie_token=" + token, "account_id=" + stuid]
-    if (entry.ltoken) parts.push("ltoken=" + entry.ltoken)
-    if (entry.mid) parts.push("mid=" + entry.mid)
-    return parts.join(";")
+    const storedCk = String(entry.ck_stoken || '')
+    if (/ltoken(?:_v2)?=/.test(storedCk) && /cookie_token(?:_v2)?=/.test(storedCk)) return storedCk
+    try {
+      return await exchangeCookieToken(entry.stoken, stuid, String(entry.mid || ''), qq)
+    } catch { /* 回退到存档中已有的旧版凭据 */ }
+    if (entry.cookie_token_v2 && entry.ltoken_v2) {
+      return `ltuid_v2=${stuid};account_id_v2=${stuid};ltoken_v2=${entry.ltoken_v2};cookie_token_v2=${entry.cookie_token_v2};account_mid_v2=${entry.mid || ''};`
+    }
+    if (entry.cookie_token) {
+      const parts = [`ltuid=${stuid}`, `stuid=${stuid}`, `cookie_token=${entry.cookie_token}`, `account_id=${stuid}`]
+      if (entry.ltoken) parts.push(`ltoken=${entry.ltoken}`)
+      if (entry.mid) parts.push(`mid=${entry.mid}`)
+      return parts.join(';')
+    }
+    return ''
   } catch (err) {
     logger.debug?.("[HoYoGet][sr_gacha] stoken 组装 ck 失败：" + (err?.message || err))
     return ""

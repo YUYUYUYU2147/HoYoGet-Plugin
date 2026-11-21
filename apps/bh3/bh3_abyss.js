@@ -196,12 +196,13 @@ export class bh3_abyss extends plugin {
             try {
               const { ensureCookieToken } = await import('../common/TL.js');
               const full = await ensureCookieToken(e, ck, entry, { forceRefresh: true });
-              if (full && /cookie_token=/.test(full)) {
+              if (full && /cookie_token(?:_v2)?=/.test(full)) {
                 ck = full;
                 yaml.set(stokenPath, uid + '.ck_stoken', full);
-                yaml.set(stokenPath, uid + '.cookie_token', (full.match(/(?:^|;\s*)cookie_token=([^;]+)/) || [])[1] || '');
-                const ltoken = (full.match(/(?:^|;\s*)ltoken=([^;]+)/) || [])[1];
-                if (ltoken) yaml.set(stokenPath, uid + '.ltoken', ltoken);
+                const cookieToken = full.match(/(?:^|;\s*)(cookie_token(?:_v2)?)=([^;]+)/);
+                const ltoken = full.match(/(?:^|;\s*)(ltoken(?:_v2)?)=([^;]+)/);
+                if (cookieToken) yaml.set(stokenPath, `${uid}.${cookieToken[1]}`, cookieToken[2]);
+                if (ltoken) yaml.set(stokenPath, `${uid}.${ltoken[1]}`, ltoken[2]);
               }
             } catch (err) {
               logger.debug?.('[bh3_abyss] 刷新绑定 Cookie 失败：' + (err?.message || err));
@@ -222,12 +223,12 @@ export class bh3_abyss extends plugin {
         /* 扫码保存的凭证是 stoken 形式（stuid/stoken/mid），record 接口只认
            ltoken + cookie_token：缺 cookie_token 时会一直报「未登录」，扫码也救不回来。
            这里先用 stoken 换一次标准 cookie，换不到才退回原串。 */
-        if (entry.stoken && !/cookie_token=/.test(String(ck || ''))) {
+        if (entry.stoken && !/cookie_token(?:_v2)?=/.test(String(ck || ''))) {
           try {
             const base = ck || `stuid=${entry.stuid || ''};stoken=${entry.stoken};mid=${entry.mid || ''};`;
             const { ensureCookieToken } = await import('../common/TL.js');
             const full = await ensureCookieToken(e, base, entry, { forceRefresh: true });
-            if (full && /cookie_token=/.test(full)) ck = full;
+            if (full && /cookie_token(?:_v2)?=/.test(full)) ck = full;
           } catch (_) {}
         }
         pushCk(ck);

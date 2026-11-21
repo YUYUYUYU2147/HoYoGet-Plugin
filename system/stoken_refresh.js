@@ -20,7 +20,7 @@ export async function refreshWithStokenCandidates(tokens, refresh) {
     const token = candidates[index]
     try {
       const result = await refresh(token)
-      if (result?.ltoken && result?.ck) {
+      if ((result?.ltokenV2 || result?.ltoken) && result?.cookieTokenV2 && result?.ck) {
         return { token, result, attempts: index + 1 }
       }
       lastOutcome = { token, result, attempts: index + 1 }
