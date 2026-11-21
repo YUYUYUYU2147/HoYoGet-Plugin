@@ -333,7 +333,7 @@ class mhy {
     const deviceId = String(headers?.['x-rpc-device_id'] || this.getDeviceGuid()).replace(/-/g, '').toUpperCase();
     if (!SToken) {
       const refreshFailure = { reason: 'missing_stoken', stuidPresent: !!stuid, midPresent: !!mid };
-      if (!opts.quietFailure) logger.warn?.(`[HoYoGet][mhy] Cookie refresh failed: ${JSON.stringify(refreshFailure)}`);
+      if (!opts.quietFailure) logger.warn?.(`[HoYoGet][mhy] Cookie refresh failed id=${id}: ${JSON.stringify(refreshFailure)}`);
       return { sendMsg: [`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`], refreshFailure };
     }
     let exchange;
@@ -347,7 +347,7 @@ class mhy {
     const refreshFailure = exchange?.refreshFailure;
     if (refreshFailure || !ltokenV2 || !cookieTokenV2) {
       const failure = refreshFailure || { reason: 'incomplete_v2_cookie', stuidPresent: !!stuid, midPresent: !!mid };
-      if (!opts.quietFailure) logger.warn?.(`[HoYoGet][mhy] Cookie refresh failed: ${JSON.stringify(failure)}`);
+      if (!opts.quietFailure) logger.warn?.(`[HoYoGet][mhy] Cookie refresh failed id=${id}: ${JSON.stringify(failure)}`);
       return {
         sendMsg: [`米游社UID:${id}刷新cookie失败,请重新[扫码绑定]`],
         refreshFailure: failure,

@@ -443,7 +443,7 @@ export class user extends plugin {
                 const { sendMsg = [] } = refreshOutcome.result || {};
                 const { ltokenV2, cookieTokenV2, ck: refreshedCk } = refreshOutcome.result || {};
                 if (refreshOutcome.result?.refreshFailure) {
-                    logger.warn?.(`[HoYoGet][mhy] QR token refresh failed after ${refreshOutcome.attempts} attempt(s): ${JSON.stringify(refreshOutcome.result.refreshFailure)}`);
+                    logger.warn?.(`[HoYoGet][mhy] QR token refresh failed stuid=${stuid} after ${refreshOutcome.attempts} attempt(s): ${JSON.stringify(refreshOutcome.result.refreshFailure)}`);
                 }
                 let data_ = {};
                 if (SToken && stuid && mid && ltokenV2 && cookieTokenV2) {

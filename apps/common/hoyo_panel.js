@@ -189,11 +189,10 @@ export async function readBoundUid(e, game) {
 }
 
 /**
- * 从 genshin 的 MysUsers 表读「当前生效 UID」。
+ * 读取当前生效 UID。
  *
- * 为什么优先用它：`#uid 2` 这类切换只会重排 MysUsers.uids[game] 的顺序，
- * **不会改 Users.games.<game>.uid**。只读后者的话，用户切了 UID 这里仍拿旧的。
- * 所以先看 MysUsers（uid 列表第一项即当前生效），拿不到再回落 Users。
+ * HoYoGet 的 UID 切换会写入独立 Redis 键；这比数据库里的历史主 UID 和 MysUsers
+ * 列表顺序更准确。没有 HoYoGet 选择时，再按 genshin 的当前 MysUsers 顺序回退。
  */
 /** 本地 PlayerData 的游戏昵称（fort off fans 昵称常与工坊不同） */
 function localSrName(uid) {
@@ -206,6 +205,10 @@ function localSrName(uid) {
 export async function readMysMainUid(e, game) {
   const qq = String(e?.user_id || e?.sender?.user_id || '').trim()
   if (!qq) return ''
+  try {
+    const selected = String(await redis.get(`HoYoGet:cur_uid:${game}:${qq}`) || '').trim()
+    if (/^[1-9]\d{8}$/.test(selected)) return selected
+  } catch (_) { /* Redis 不可用时回退 genshin 数据库 */ }
   if (!fs.existsSync(YUNZAI_DB)) return ''
   try {
     const sqlite3 = (await import('sqlite3')).default
