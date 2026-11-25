@@ -82,8 +82,68 @@ async function fetchLeaderboard(cat, { size = 20, page = 1 } = {}) {
   return { list: Array.isArray(j?.data) ? j.data : [] }
 }
 
-/** 幽境危战各期榜单目录（按新增时间倒序） */
-async function listStygianSchedules() {
+/** 低层：发一次 leaderboards 查询，返回 data 数组 */
+async function leaderboardQuery({ calculationId, variant, order, p, size, page = 1 }) {
+  const qs = [
+    'sort=calculation.result',
+    `order=${order}`,
+    `size=${size}`,
+    `page=${page}`,
+    'filter=',
+    'uids=',
+    `p=${encodeURIComponent(p)}`,
+    'fromId=',
+    'li=',
+    `variant=${encodeURIComponent(variant)}`,
+    `calculationId=${calculationId}`,
+  ].join('&')
+  const j = await akashaRequest(`leaderboards?${qs}`)
+  return Array.isArray(j?.data) ? j.data : []
+}
+
+/**
+ * 以「自己在该配装下的伤害值」为中心，取排名相邻的玩家片段。
+ *
+ * akasha 的 leaderboards 支持按伤害值过滤：
+ *   p=gt|<值>  order=1   → 取「比你高一点」的紧邻若干位（升序，最关键的是分数几乎相同的几个人）
+ *   p=lt|<值>  order=-1  → 取「比你低」的紧邻几十位（降序）
+ * 两条合并后按伤害排序去重，就得到跨越你名次的一小段（含你自己）。
+ *
+ * 注意 order 的方向：gt 升序才从最接近你的开始往上取；lt 降序才从最接近你的开始往下取。
+ *
+ * @param {object} o
+ * @param {string} o.calculationId 该配装的 calculationId（fit.calculationId）
+ * @param {string} o.variant       榜单 variant（fit.short 小写，或 calculationId）
+ * @param {number} o.result        本人的伤害值（fit.result）
+ * @param {number} [o.above=6]     向上取的条数（含本人附近）
+ * @param {number} [o.below=50]    向下取的条数
+ * @returns {Promise<Array>} 去重后的原始 row 数组（已按伤害降序）
+ */
+async function fetchLeaderboardNeighbors({ calculationId, variant, result, above = 6, below = 50 }) {
+  const r = Number(result)
+  if (!calculationId || !Number.isFinite(r) || r <= 0) return []
+  const v = variant || calculationId
+  /* gt 用 floor(result)：把「与本人同分」的那几位也包含进来（浮点小于本人才会被排除），
+     这样本人一定出现在上面那批里，便于标记「我」。 */
+  const floor = Math.floor(r)
+  const [upRows, downRows] = await Promise.all([
+    leaderboardQuery({ calculationId, variant: v, order: 1, p: `gt|${floor}`, size: above }).catch(() => []),
+    leaderboardQuery({ calculationId, variant: v, order: -1, p: `lt|${r}`, size: below }).catch(() => []),
+  ])
+  /* 合并去重（按 uid / _id），再按真实伤害值降序 */
+  const seen = new Set()
+  const merged = []
+  for (const row of [...upRows, ...downRows]) {
+    const key = String(row?.uid ?? '') + '|' + String(row?._id ?? '')
+    if (seen.has(key)) continue
+    seen.add(key)
+    merged.push(row)
+  }
+  merged.sort((a, b) => (Number(b?.calculation?.result) || 0) - (Number(a?.calculation?.result) || 0))
+  return merged
+}
+
+/** 幽境危战各期榜单目录（按新增时间倒序） */async function listStygianSchedules() {
   const j = await akashaRequest('v2/leaderboards/categories?variant=stygian&sort=addDate&order=-1')
   return Array.isArray(j?.data) ? j.data : []
 }
@@ -170,7 +230,7 @@ async function getUserProfile(uid) {
 
 export {
   AKASHA_ORIGIN, AKASHA_UA, akashaRequest,
-  listCategories, fetchLeaderboard,
+  listCategories, fetchLeaderboard, fetchLeaderboardNeighbors,
   listStygianSchedules, fetchStygianLeaderboard, fetchStygianRankOfUser,
   getUserCalculations, getUserProfile, getArtifactsByUid,
   getDamageDistribution,

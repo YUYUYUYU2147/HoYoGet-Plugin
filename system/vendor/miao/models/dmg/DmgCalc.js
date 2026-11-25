@@ -287,6 +287,62 @@ let DmgCalc = {
       }
     }
 
+    // Carry the exact factors used by the calculator so UI callers can present a
+    // reproducible substitution instead of trying to infer it from final damage.
+    const fmt = (num) => Number.isFinite(Number(num)) ? Number(num).toFixed(4).replace(/0+$/, '').replace(/\.$/, '') : String(num)
+    let formulaTerms
+    let formula
+    if (ele === "vaporize" || ele === "melt") {
+      formula = "基础伤害 × 增伤区 × 暴击期望区 × 防御区 × 抗性区 × 反应基础区 × 反应倍率"
+      formulaTerms = [["基础伤害", dmgBase], ["增伤区", dmgNum], ["暴击期望区", 1 + cpctNum * cdmgNum], ["防御区", defNum], ["抗性区", kNum], ["反应基础区", eleBase], ["反应倍率", eleNum]]
+    } else if (ele === "aggravate" || ele === "spread") {
+      formula = "(基础伤害 + 激化基础值) × 增伤区 × 暴击期望区 × 防御区 × 抗性区"
+      formulaTerms = [["括号内基础值", dmgBase + eleBase * eleNum], ["增伤区", dmgNum], ["暴击期望区", 1 + cpctNum * cdmgNum], ["防御区", defNum], ["抗性区", kNum]]
+    } else if (["burning", "superConduct", "swirl", "electroCharged", "shatter", "overloaded", "bloom", "burgeon", "hyperBloom"].includes(ele)) {
+      formula = "(反应基础伤害 × (1 + 反应加成) × 元素基础区 × 反应倍率 + 固定反应加值) × 抗性区"
+      formulaTerms = [["括号内反应基础值", eleBaseDmg[level] * (1 + fypct) * eleBase * eleNum + fyplus], ["抗性区", kNum]]
+    } else if (ele === "skillDot") {
+      formula = "基础伤害 × 增伤区 × 易伤区 × 防御区 × 抗性区 × 减伤区"
+      formulaTerms = [["基础伤害", dmgBase], ["增伤区", dmgNum], ["易伤区", enemydmgNum], ["防御区", defNum], ["抗性区", kNum], ["减伤区", dmgReduceNum]]
+    } else {
+      formula = "基础伤害 × 增伤区 × 易伤区 × 暴击期望区 × 防御区 × 抗性区 × 减伤区"
+      formulaTerms = [["基础伤害", dmgBase], ["增伤区", dmgNum], ["易伤区", enemydmgNum], ["暴击期望区", 1 + cpctNum * cdmgNum], ["防御区", defNum], ["抗性区", kNum], ["减伤区", dmgReduceNum]]
+    }
+    const baseFormula = mode === "basic" ? "基础数值 × (1 + 独立乘区) + 固定加值" : "面板攻击力 × 技能倍率 × (1 + 独立乘区) + 固定加值"
+    const baseSubstitution = mode === "basic"
+      ? `${fmt(basicNum)} × (1 + ${fmt(multiNum)}) + ${fmt(plusNum)}`
+      : `${fmt(atkNum)} × ${fmt(pctNum)} × (1 + ${fmt(multiNum)}) + ${fmt(plusNum)}`
+    let running = formulaTerms[0]?.[1] || 0
+    let initialExpression = formulaTerms[0]?.[0] === "基础伤害" ? baseSubstitution : fmt(running)
+    if (ele === "aggravate" || ele === "spread") {
+      initialExpression = `${fmt(dmgBase)} + ${fmt(eleBase)} × ${fmt(eleNum)}`
+    } else if (["burning", "superConduct", "swirl", "electroCharged", "shatter", "overloaded", "bloom", "burgeon", "hyperBloom"].includes(ele)) {
+      initialExpression = `${fmt(eleBaseDmg[level])} × (1 + ${fmt(fypct)}) × ${fmt(eleBase)} × ${fmt(eleNum)} + ${fmt(fyplus)}`
+    }
+    const steps = [{
+      label: formulaTerms[0]?.[0] || "基础伤害",
+      expression: initialExpression,
+      result: fmt(running),
+    }]
+    for (const [label, factor] of formulaTerms.slice(1)) {
+      const previous = running
+      running *= factor
+      steps.push({
+        label,
+        expression: `${fmt(previous)} × ${fmt(factor)}`,
+        result: fmt(running),
+      })
+    }
+    ret.calcInfo = {
+      formula,
+      substitution: formulaTerms.map(([, value]) => fmt(value)).join(" × "),
+      baseFormula,
+      baseSubstitution,
+      terms: formulaTerms.map(([label, value]) => ({ label, value: fmt(value) })),
+      steps,
+      finalAvg: fmt(ret.avg),
+    }
+
     if (showDetail) {
       console.log("Attr", attr)
       console.log({ mode, dmgBase, atkNum, pctNum, multiNum, plusNum, dmgNum, enemydmgNum, stanceNum, cpctNum, cdmgNum, defNum, eleNum, kNum, dmgReduceNum })

@@ -4,15 +4,42 @@ import { recordRandomBg } from '../../system/zzz_panel_bg.js'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { config, pluginPriority, render, makeForwardMsg, yaml } from '#HoYoGet'
-import { listCategories, fetchLeaderboard, getUserCalculations, getDamageDistribution } from '../../system/akasha.js'
+import { listCategories, fetchLeaderboard, fetchLeaderboardNeighbors, getUserCalculations, getDamageDistribution } from '../../system/akasha.js'
 import { yshelperRankForChar } from '../../system/yshelper.js'
 import { getRoleProfile } from '../../system/roleProfile.js'
 import { srPanelExtras } from '../../system/sr_panel.js'
 import { pickCustomPanelArt, pickUserPanelArt, ensureUserPanelDir, listUserPanelArt, cropCustomPanelArt, primeCustomArtConfig } from '../../system/custom_panel.js'
 import { buildRadar } from '../../system/radar.js'
 import { metaResRel, metaRoot } from '#hoyo.miao.path'
+import { makeGenshinLoader } from '../../system/genshin_loader.js'
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const getMysInfo = makeGenshinLoader('model/mys/mysInfo.js', ['model/mys/mysInfo.js'])
+
+async function initMysPanelApi(e, miao, uid, game) {
+  const MysInfo = await getMysInfo()
+  if (MysInfo?.init) {
+    const oldGame = e.game
+    const oldUid = e.uid
+    let info
+    try {
+      e.game = game
+      e.uid = uid
+      info = await MysInfo.init(e, 'detail')
+    } catch (err) {
+      logger.debug?.(`[HoYoGet][hoyo_panel] 本地 Cookie 初始化失败 uid=${uid}: ${err?.message || err}`)
+    } finally {
+      e.game = oldGame
+      e.uid = oldUid
+    }
+    if (info?.uid && info?.ckInfo?.ck) {
+      const mys = new miao.MysApi(e, info.uid, info)
+      e._mys = mys
+      return mys
+    }
+  }
+  return await miao.MysApi.init(e, 'cookie')
+}
 
 function zzzLookup(raw) {
   const clean = String(raw || '').replace(/[「」]/g, '').trim()
@@ -83,6 +110,8 @@ const PANEL_REG = new RegExp(`^#?米哈游\\s*${GAME_WORD}面板(?:\\s+(\\d{9}))
 const PANEL_LIST_REG = new RegExp(`^#?米哈游\\s*${GAME_WORD}面板列表$`, 'i')
 /* 带角色名 = 单角色详情图：#米哈游原神面板 桑多涅 / #米哈游雷神面板 */
 const PANEL_CHAR_REG = new RegExp(`^#?米哈游\\s*${GAME_WORD}面板\\s+(\\S+?)(?:\\s+(\\d{9}))?$`, 'i')
+/* 单角色伤害：#雷电将军伤害 / *星铁流萤伤害；只接已知角色，避免抢队伍伤害等命令。 */
+const CHAR_DAMAGE_REG = /^([#＃*＊])\s*(?:米哈游\s*)?(?:(原神|星铁|崩铁|gs|sr)\s*)?([^\s#*＃＊]+?)\s*伤害\s*(\d+)?$/i
 /* 「#米哈游雷神面板」这种：面板前面直接跟角色名，没有游戏名 */
 const PANEL_SHORT_CHAR_REG = /^#?米哈游\s*([^\s]+?)\s*面板$/i
 /* 更新面板：#米哈游原神更新面板 / #米哈游星铁更新面板 [UID] */
@@ -124,7 +153,9 @@ const MYS_REFRESH_REG = /^([#*])?\s*(?:米哈游\s*)?(?:(原神|星铁|崩铁|gs
  * 这类同后缀指令抢掉；认不出来就返回空串，交回 miao。
  */
 const BARE_OVERVIEW_REG = /^#?\s*(?:角色面板|面板角色|面板)(列表)?\s*(\d{9})?$/i
-const BARE_CHAR_REG = /^#?\s*(?:面板|角色面板)?\s*([^\s#*]+?)\s*(?:面板|面版)\s*(\d{9})?$/i
+/* % / ％ 与绝区零游戏名不是原神/星铁角色名；这里必须排除，否则 %更新面板、
+   绝区零更新面板 会先命中这条规则，panel() 再静默返回，导致绝区零面板更新没反应。 */
+const BARE_CHAR_REG = /^(?![%％]|#?\s*(?:绝区零|绝区|zzz))#?\s*(?:面板|角色面板)?\s*([^\s#*%％]+?)\s*(?:面板|面版)\s*(\d{9})?$/i
 /* 这些前缀不是角色名，直接放行给 miao */
 const BARE_DENY = /^(米哈游|米游社|喵喵|我的|更新|刷新|删除|加载|重载|全部|上传|添加|获取|查看)/
 const BARE_GAME = /^(星铁|崩铁|sr|原神|gs)\s*/i
@@ -931,14 +962,14 @@ function customArtEnabled() {
   } catch { return true }
 }
 
-/** 自定义面板图左侧二维码栏的裁切比例：默认 24%，设 0 关闭 */
+/** 自定义面板图左侧二维码栏的裁切比例：默认关闭，设 0 关闭 */
 function customArtCrop() {
   try {
     const raw = config()?.panel_custom_art_crop
-    if (raw === undefined || raw === null) return 0.24
+    if (raw === undefined || raw === null) return 0
     const v = Number(raw)
     return Number.isFinite(v) && v > 0 && v < 0.5 ? v : 0
-  } catch { return 0.24 }
+  } catch { return 0 }
 }
 
 /** 单角色详情 → 模板数据 */
@@ -1353,6 +1384,23 @@ const ELEM_KEY_ALIAS = {
   量子: 'quantum', 虚数: 'imaginary', 物理: 'physical',
 }
 const elemKeyOf = (elem) => ELEM_KEY_ALIAS[String(elem || '').trim().toLowerCase()] || ''
+/** 元素图标：原神用 gs_role/imgs/elem，星铁用 meta-sr/public/icons（含历史 typo 文件名） */
+function elementIconPath(game, key) {
+  if (!key) return ''
+  if (game === 'sr') {
+    const names = {
+      physical: 'elem-phy', pyro: 'elem-fire', cryo: 'elm-ice',
+      electro: 'elem-elec', anemo: 'elem-wind', quantum: 'elem-auantum', imaginary: 'elem-imaginary',
+    }
+    return names[key] ? `meta-sr/public/icons/${names[key]}.webp` : ''
+  }
+  const names = {
+    pyro: 'pyro', hydro: 'hydro', electro: 'electro', cryo: 'cryo',
+    anemo: 'anemo', geo: 'geo', dendro: 'dendro',
+  }
+  return names[key] ? `gs_role/imgs/elem/${names[key]}.png` : ''
+}
+
 
 const commaNum = (n) => {
   const v = Number(n)
@@ -1387,15 +1435,28 @@ async function miaoDmgTable(av) {
 
 const RANDOM_BG_API = 'https://api.yppp.net/pc.php'
 
-async function randomBgUrl() {
+async function randomBgUrl(game = 'gs') {
+  let api = RANDOM_BG_API
   try {
-    const res = await fetch(RANDOM_BG_API, {
+    /* 原神面板沿用图鉴的随机图 API（gs_bg / gs_bg_api），方便用户只改一处；
+       星铁没有独立配置，仍用默认随机图接口。 */
+    if (game === 'gs' && config().gs_bg === false) return ''
+    const custom = game === 'gs' ? String(config().gs_bg_api || '').trim() : ''
+    if (custom) api = custom
+  } catch (_) { /* 配置异常时用默认 */ }
+  if (!api) return ''
+  if (!/^https?:\/\//i.test(api)) return api
+  // 随机图接口 URL 不变时浏览器会吃缓存，追加唯一参数强制重取
+  const sep = api.includes('?') ? '&' : '?'
+  const requestUrl = `${api}${sep}_=${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+  try {
+    const res = await fetch(requestUrl, {
       redirect: 'manual',
       headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
       signal: AbortSignal.timeout(5000),
     })
     const location = res.headers?.get?.('location')
-    const bgUrl = location ? new URL(location, RANDOM_BG_API).href : RANDOM_BG_API
+    const bgUrl = location ? new URL(location, requestUrl).href : requestUrl
     recordRandomBg(bgUrl, 'hoyo_panel')
     return bgUrl
   } catch (err) {
@@ -1424,7 +1485,20 @@ async function akashaForChar(charId, uid, charName = '') {
       getUserCalculations(uid).catch(() => []),
     ])
 
-    const rows = (list || []).map((e, i) => {
+    /* 偶发网络抖动会让 getUserCalculations 返回空；若本角色没命中再补一次，
+       否则会把「没找到本人名次」的错误状态写进缓存（TTL 内一直错）。 */
+    let mine = (calcs || []).find(r => String(r?.characterId) === String(charId))
+    if (!mine) {
+      try {
+        const retry = await getUserCalculations(uid)
+        mine = (retry || []).find(r => String(r?.characterId) === String(charId))
+      } catch (_) { /* 仍失败就按未找到处理 */ }
+    }
+    const fit = mine?.calculations?.fit || null
+
+    /* 榜单行统一格式化（区域国旗 / 命座 / 伤害）。
+       rank 由调用方传入：前 10 用顺序，相邻榜用 akasha 的 index（真实全球名次）。 */
+    const mapRow = (e, rank) => {
       /* ⚠ akasha 的 owner.region 是「服务器」不是国家码：CN / NA / EU / ASIA。
          以前直接拿两位码拼国旗，NA 会命中纳米比亚（ Namibia ），ASIA 又不是两位码
          直接被丢掉 —— 榜单里就出现「有的行有旗、有的行没有」。
@@ -1433,7 +1507,7 @@ async function akashaForChar(charId, uid, charName = '') {
       const flagCode = REGION_FLAG[region] || ''
       const cons = Number(e?.constellation) || 0
       return {
-        rank: i + 1,
+        rank: Number(rank) || 0,
         uid: String(e?.uid || ''),
         nickname: e?.owner?.nickname || '',
         region,
@@ -1444,11 +1518,40 @@ async function akashaForChar(charId, uid, charName = '') {
         weapon: e?.weapon?.name || '',
         dmg: Number(e?.calculation?.result) || 0,
         dmgText: bigNum(e?.calculation?.result),
+        isMe: String(e?.uid || '') === String(uid),
       }
-    })
+    }
 
-    const mine = (calcs || []).find(r => String(r?.characterId) === String(charId))
-    const fit = mine?.calculations?.fit || null
+    /* 全服前 10：在没有相邻数据时作为兜底展示 */
+    let rows = (list || []).map((e, i) => mapRow(e, i + 1))
+    let neighborInfo = null
+
+    /* 相邻名次：以本人伤害值为中心，向上取紧邻几位（含本人）、向下一大批，
+       合并去重排序后得到跨越本人名次的一小段。名次用 akasha 返回的 index（真实全球名次）。 */
+    if (fit && Number(fit.result) > 0 && fit.calculationId) {
+      try {
+        const near = await fetchLeaderboardNeighbors({
+          calculationId: fit.calculationId,
+          variant: String(fit.short || '').toLowerCase() || fit.calculationId,
+          result: Number(fit.result),
+          above: 6,
+          below: 50,
+        })
+        if (near.length) {
+          rows = near.map(e => mapRow(e, e?.index))
+          const meIdx = rows.findIndex(r => r.isMe)
+          neighborInfo = {
+            selfUid: String(uid),
+            /* 本人上下各有多少行，供模板画分隔/高亮 */
+            up: meIdx >= 0 ? meIdx : 0,
+            down: meIdx >= 0 ? rows.length - meIdx - 1 : rows.length,
+            hasSelf: meIdx >= 0,
+          }
+        }
+      } catch (err) {
+        logger.debug?.(`[HoYoGet][hoyo_panel] akasha 相邻名次获取失败：${err?.message || err}`)
+      }
+    }
 
     /* 分技能明细：`getCalculationsForUser` 的 fit 只有总分，明细要去
        `/api/damageDistribution/<calculationId>/<uid>/<md5>` 拿（站点伤害页同款），
@@ -1487,6 +1590,7 @@ async function akashaForChar(charId, uid, charName = '') {
       total: Number(cat?.count) || 0,
       team: buildTeam(cat),
       rows,
+      neighbor: neighborInfo,
       detail,
       mine: fit ? {
         rank: Number(fit.ranking) || 0,
@@ -1613,6 +1717,21 @@ export class hoyo_panel extends plugin {
       else await this.panelArtDelete(e)
       return 'return'
     }
+    const damageMatch = msg.match(CHAR_DAMAGE_REG)
+    if (damageMatch) {
+      const miao = await loadMiao()
+      const prefixGame = /[*＊]/.test(damageMatch[1]) ? 'sr' : 'gs'
+      const gameWord = String(damageMatch[2] || '').toLowerCase()
+      const game = ['星铁', '崩铁', 'sr'].includes(gameWord) ? 'sr'
+        : ['原神', 'gs'].includes(gameWord) ? 'gs' : prefixGame
+      const char = miao?.Character?.get?.(damageMatch[3], game)
+      const charGame = char?.isSr || char?.game === 'sr' ? 'sr' : 'gs'
+      if (char && charGame === game) {
+        this.e = e
+        await this.characterDamage(e, miao, char, game, Number(damageMatch[4]) || 0)
+        return 'return'
+      }
+    }
     /* 展示柜/米游社两种更新：先接走，避免被 miao / 星铁插件抢 */
     if (MYS_REFRESH_REG.test(msg) || BARE_REFRESH_REG.test(msg)) {
       this.e = e
@@ -1638,6 +1757,142 @@ export class hoyo_panel extends plugin {
     else await this.panel(e)
     // 'return' 表示已处理完毕，不再继续匹配后面的插件
     return 'return'
+  }
+
+  async characterDamage(e, miao, char, game, damageIndex = 0) {
+    const conf = GAME_CONF[game]
+    let uid = await readMysMainUid(e, game)
+    if (!uid) uid = await readBoundUid(e, game)
+    if (!uid) return e.reply(`没能确定要查询的${conf.cn} UID，请先绑定账号或直接查询角色面板。`)
+
+    try {
+      const player = new miao.Player(uid, game)
+      if (!player.hasProfile) {
+        return e.reply(`本地暂无 ${uid} 的${conf.cn}面板数据，请先发送「${game === 'sr' ? '*' : '#'}更新面板」。`)
+      }
+
+      let avatar = null
+      for (const id of Object.keys(player._avatars || {})) {
+        try {
+          const candidate = player.getAvatar(id)
+          if (String(candidate?.char?.id) === String(char.id) || candidate?.char?.name === char.name) {
+            avatar = candidate
+            if (candidate.isProfile) break
+          }
+        } catch { /* 跳过损坏的角色记录 */ }
+      }
+      if (!avatar?.isProfile) {
+        return e.reply(`UID ${uid} 的角色柜里没有「${char.name}」的有效面板，请在游戏内开启角色详情展示后更新面板。`)
+      }
+
+      if (typeof avatar.calcDmg !== 'function') return e.reply('当前面板模型不支持喵喵伤害计算，请更新插件后重试。')
+      const result = await avatar.calcDmg({ mode: 'profile' })
+      const rows = (result?.ret || []).filter(row => row && row.type !== 'text'
+        && Number.isFinite(Number(row.dmg)) && Number.isFinite(Number(row.avg))
+        && String(row.title || '').trim())
+      if (!rows.length) return e.reply(`「${char.name}」暂无可用的伤害计算规则。`)
+      if (damageIndex > 0 && damageIndex > rows.length) {
+        return e.reply(`「${char.name}」只有 ${rows.length} 项伤害计算，请检查序号。`)
+      }
+      const detail = await avatar.calcDmg({
+        mode: 'dmg',
+        dmgIdx: damageIndex > 0 ? damageIndex : 0,
+        idxIsInput: damageIndex > 0,
+      })
+      const basic = detail?.dmgCfg?.basicRet || {}
+      const selectedTitle = String(detail?.dmgCfg?.title || basic.title || '')
+      const selectedRow = rows.find(row => String(row.title || '') === selectedTitle)
+        || rows[damageIndex > 0 ? damageIndex - 1 : 0]
+      const selectedIndex = Math.max(0, rows.indexOf(selectedRow)) + 1
+      const miaoResPath = '../../../../..' + '/' + metaResRel()
+      const randomBg = await randomBgUrl(game)
+      const imageRows = rows.slice(0, 16).map((row, index) => ({
+        // 喵喵 calc 规则已经给出可读的中文招式名；不要套用榜单英文技能兜底映射。
+        index: index + 1,
+        title: String(row.title || '').trim(),
+        crit: commaNum(row.dmg),
+        avg: commaNum(row.avg),
+        selected: row === selectedRow,
+      }))
+      const attrLabels = (Array.isArray(detail?.dmgCfg?.attr) ? detail.dmgCfg.attr : [])
+        .map(attr => typeof attr === 'string' ? attr : String(attr?.text || attr?.title || attr?.name || attr?.key || ''))
+      const matrix = (detail?.dmgRet || []).map((cells, rowIndex) => ({
+        label: String(attrLabels[rowIndex] || ''),
+        cells: (cells || []).map(cell => cell?.type === 'na'
+          ? { text: '—', type: 'na' }
+          : { text: commaNum(cell?.avg), type: String(cell?.type || '') }),
+      })).filter(row => row.label)
+      const imgs = avatar.imgs || {}
+      const attr = avatar.attr || {}
+      const weapon = avatar.weapon || {}
+      const artisSet = avatar.artisSet || {}
+      const elemRaw = String(avatar.elem || avatar.char?.elem || char.elem || '')
+      const elemCn = game === 'sr'
+        ? (SR_ELEM_CN[elemRaw] || elemRaw)
+        : (Object.keys(ELEM_NAME_ICON).find(name => ELEM_NAME_ICON[name] === elemRaw) || elemRaw)
+      const elemKey = elemKeyOf(elemRaw)
+      const pctText = value => {
+        const num = Number(value)
+        return Number.isFinite(num) ? `${num.toFixed(1)}%` : '--'
+      }
+      const setNames = Array.isArray(artisSet.names) ? artisSet.names : []
+      const artisName = setNames
+        .map(name => `${name}${artisSet.sets?.[name] ? ` ×${artisSet.sets[name]}` : ''}`)
+        .join(' · ') || String(artisSet.name || artisSet.sName || '')
+      const stats = game === 'sr'
+        ? [
+          { label: '攻击力', value: commaNum(attr.atk) || '--' },
+          { label: '暴击率', value: pctText(attr.cpct) },
+          { label: '暴击伤害', value: pctText(attr.cdmg) },
+          { label: '速度', value: attr.speed == null ? '--' : Number(attr.speed).toFixed(1) },
+        ]
+        : [
+          { label: '攻击力', value: commaNum(attr.atk) || '--' },
+          { label: '暴击率', value: pctText(attr.cpct) },
+          { label: '暴击伤害', value: pctText(attr.cdmg) },
+          { label: '元素充能', value: pctText(attr.recharge) },
+        ]
+      const img = await render('hoyo_panel/damage', {
+        game,
+        gameCn: conf.cn,
+        switchCommand: `${game === 'sr' ? '*' : '#'}${char.name}伤害 序号`,
+        damageIndex: String(selectedIndex).padStart(2, '0'),
+        uid,
+        name: char.name,
+        _miao_path: miaoResPath,
+        randomBg,
+        face: stripSlash(imgs.qFace || imgs.face || ''),
+        splash: stripSlash(imgs.splash || imgs.gacha || ''),
+        skillIcon: stripSlash(imgs.q || imgs.e || ''),
+        elemKey: elemKey || 'gold',
+        elemCn,
+        elemIcon: elementIconPath(game, elemKey),
+        level: Number(avatar.level) || 0,
+        cons: Number(avatar.cons) || 0,
+        weaponName: String(weapon.name || ''),
+        weaponStar: Number(weapon.star) || 0,
+        weaponIcon: stripSlash(weapon.imgs?.icon2 || weapon.imgs?.icon || weapon.img || ''),
+        artisName,
+        artisIcon: stripSlash(artisSet.imgs?.[0] || ''),
+        stats,
+        enemyLv: Number(detail?.enemyLv || result.enemyLv) || 103,
+        enemyName: String(detail?.enemyName || result.enemyName || ''),
+        selectedTitle: String(selectedTitle || selectedRow.title || '').trim(),
+        selectedCrit: commaNum(basic.dmg ?? selectedRow.dmg),
+        selectedAvg: commaNum(basic.avg ?? selectedRow.avg),
+        calcInfo: basic.calcInfo || selectedRow.calcInfo || null,
+        rows: imageRows,
+        totalRows: rows.length,
+        buffs: (Array.isArray(detail?.msg) ? detail.msg : []).map(text => String(text || '').trim()).filter(Boolean),
+        attrLabels,
+        matrix,
+        createdBy: String(detail?.createdBy || result.createdBy || '喵喵伤害计算'),
+      }, { e, ret: true })
+      return img
+    } catch (err) {
+      logger.error?.(`[HoYoGet][hoyo_panel] ${char.name}伤害计算失败：${err?.message || err}`)
+      return e.reply(`「${char.name}」伤害计算失败：${err?.message || err}`)
+    }
   }
 
   /** 「#米哈游原神更新面板」：拉取最新面板后直接出总览图 */
@@ -1700,7 +1955,7 @@ export class hoyo_panel extends plugin {
          更新结束后一次性汇报，避免一条指令刷出四五条消息。 */
       // 米游社更新才需要 CK；展示柜更新走 Enka / miao / mgg 等公开服务
       if (isMys) {
-        const mys = await miao.MysApi.init(e, 'cookie')
+        const mys = await initMysPanelApi(e, miao, uid, game)
         if (!mys) {
           return e.reply([
             `米游社更新 ${uid} 的面板需要 Cookie。`,
@@ -2059,7 +2314,7 @@ async resolveArtRole(raw) {
       const [akasha, srWorkshop, randomBg, miaoDmg, roleInfo] = await Promise.all([
         game === 'gs' && hit?.char?.id ? akashaForChar(hit.char.id, uid, hit?.char?.name || '') : Promise.resolve(null),
         game === 'sr' ? srPanelExtras({ name: data.name, level: data.level }).catch(() => null) : Promise.resolve(null),
-        randomBgUrl(),
+        randomBgUrl(game),
         miaoDmgTable(hit),
         getRoleProfile(e, uid, game).catch(() => ({})),
       ])
@@ -2257,7 +2512,7 @@ async resolveArtRole(raw) {
          私聊或 miao 没有该模块时整块跳过，不影响出图。 */
       const [groupRank, randomBg, roleInfo] = await Promise.all([
         this.buildGroupRank(e, game, miao, uid, pairs),
-        randomBgUrl(),
+        randomBgUrl(game),
         getRoleProfile(e, uid, game).catch(() => ({})),
       ])
 

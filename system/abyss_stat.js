@@ -32,6 +32,55 @@ export function elemIcon(element) {
   return map[key] ? `meta-sr/public/icons/${map[key]}.webp` : ''
 }
 
+/* ───────────── 原神 · 角色详情接口兼容 ───────────── */
+
+/**
+ * 兼容米游社 character/list 的新旧两种返回结构。
+ *
+ * 旧版：{ role, avatars: [{ id, level, actived_constellation_num, fetter,
+ *          element, weapon: {...}, relics: [...], costumes: [...] }] }
+ * 新版：{ list: [{ id, name, element, level, rarity,
+ *          actived_constellation_num, fetter, weapon: {...}, ... }] }
+ *
+ * 内置 miao 的 setMysCharData 只认 avatars（原神），新版返回的是 list，
+ * 于是 charData.avatars 为 undefined，角色卡整块空白 —— 看着像「CK 失效」，
+ * 其实接口 retcode=0、数据都在 list 里。这里把 list 归一化成 avatars。
+ *
+ * @param {object} detail getCharacter() 返回的 data
+ * @returns {object|null} 带 avatars 的 detail；无法识别返回原对象
+ */
+export function normalizeGsCharDetail(detail) {
+  if (!detail || typeof detail !== 'object') return detail
+  if (Array.isArray(detail.avatars)) return detail
+  const list = detail.list || detail.avatar_list
+  if (!Array.isArray(list)) return detail
+  const avatars = list.map(ds => {
+    if (!ds || ds.id == null) return null
+    const out = {
+      id: ds.id,
+      level: ds.level,
+      actived_constellation_num: ds.actived_constellation_num ?? ds.cons ?? 0,
+      fetter: ds.fetter ?? 0,
+      element: ds.element,
+      rarity: ds.rarity,
+      /* 武器：新结构用 affix_level / promote_level，旧结构用 affix_level */
+      weapon: ds.weapon
+        ? {
+            name: ds.weapon.name,
+            rarity: ds.weapon.rarity ?? ds.weapon.star,
+            level: ds.weapon.level,
+            promote_level: ds.weapon.promote_level,
+            affix_level: ds.weapon.affix_level ?? ds.weapon.affix,
+          }
+        : undefined,
+      relics: Array.isArray(ds.relics) ? ds.relics : [],
+      costumes: Array.isArray(ds.costumes) ? ds.costumes : [],
+    }
+    return out
+  }).filter(Boolean)
+  return { ...detail, avatars }
+}
+
 /* ───────────── 原神 · 深境螺旋 ───────────── */
 
 function abyssSchedule(raw = {}) {

@@ -13,6 +13,7 @@ import {
 } from '#HoYoGet';
 import { getRoleProfile } from '../../system/roleProfile.js';
 import { buildQrLoginHeaders, QR_CREATE_URL, QR_STATUS_URL } from '../../system/passport_auth.js';
+import { summarizeRefreshStatus } from '../../system/refresh_status.js';
 import { refreshWithStokenCandidates } from '../../system/stoken_refresh.js';
 import YAML from 'yaml';
 import fs from 'fs';
@@ -92,7 +93,7 @@ async function collectStokenRoles(e, stokenData) {
 
 /* 从 Stoken 结构（<uid> → 条目）收集出图用账号，逐个查昵称头像。
    查不到就回退「UID xxx」与空头像，不阻塞。 */
-async function collectBindAccounts(e, stokenData) {
+async function collectBindAccounts(e, stokenData, refreshStatus = null) {
     const accounts = [];
     const stokenRoles = await collectStokenRoles(e, stokenData);
     for (const uid of Object.keys(stokenData || {})) {
@@ -133,7 +134,7 @@ async function collectBindAccounts(e, stokenData) {
             avatar: profile.avatar,
             level,
             server,
-            ok: true,
+            ok: refreshStatus ? refreshStatus.get(String(uid)) === true : true,
         });
     }
     /* 出图按游戏分组：原神 → 星铁 → 绝区零 → 崩三，同游戏内保持原有（存档）顺序。
@@ -154,7 +155,7 @@ async function collectBindAccounts(e, stokenData) {
    这里绝不能再 e.reply 一次，否则同一张图会被发两遍。
    render 的返回值可能是 message_id（发送成功）或 base64 字符串（未发出），
    两者都不是 Buffer，所以原来的 Buffer.isBuffer 判断其实是多余的。 */
-async function replyBindImage(e, accounts, title) {
+async function replyBindImage(e, accounts, title, status = accounts.refreshSummary || {}) {
     if (!accounts.length) return false;
     try {
         /* 左上角头像改成触发指令的用户 QQ 头像（取不到时模板回退到默认 xhh_avatar.png）。 */
@@ -170,13 +171,23 @@ async function replyBindImage(e, accounts, title) {
            不依赖 img_quality，出图更清晰；体积仍在 1MB 收口阈值内，不会被二次缩图。 */
         await render('sign/bind_result', {
             title,
-            statusText: '成功',
-            statusClass: '',
+            statusText: status.statusText || '成功',
+            statusClass: status.statusClass || '',
             accounts,
             qqAvatar,
             userName,
             saveId: 'bind_result',
         }, { e, ret: true, pct: 2 });
+        if (status.failureCount > 0) {
+            const failedUids = accounts.filter(account => !account.ok).map(account => account.uid);
+            if (failedUids.length) {
+                try {
+                    await e.reply(`刷新失败 UID：${failedUids.join('、')}。请重新扫码绑定对应账号后再刷新。`, true);
+                } catch (err) {
+                    logger.warn?.(`[HoYoGet][user] 刷新失败详情发送失败：${err?.message || err}`);
+                }
+            }
+        }
         return true;
     } catch (err) {
         logger.warn(`[HoYoGet][user] 绑定结果出图失败，回退文字：${err?.message || err}`);
@@ -537,6 +548,7 @@ export class user extends plugin {
     async refresh_ck(e) {
         let msgs = [],
             kg;
+        const refreshStatus = new Map();
         let data_ = await mhy.getSToken(e);
         if (!data_) return e.reply(`未绑定米游社，请发送[扫码绑定]`, true);
         const path = `./plugins/HoYoGet-Plugin/data/Stoken/${e.user_id}.yaml`;
@@ -595,6 +607,7 @@ export class user extends plugin {
             } catch (err) {
                 logger.debug?.(`[HoYoGet][user] 写入 CK 刷新状态失败：${err?.message || err}`);
             }
+            refreshStatus.set(String(k), refreshOk);
             msgs.push(...sendMsg);
         }
         if (kg) fs.writeFileSync(path, YAML.stringify(data), 'utf-8');
@@ -602,7 +615,9 @@ export class user extends plugin {
         msgs.map((v, i) => {
             if (typeof msgs[i] === 'string') msgs[i] = msgs[i].replace(/绑定Cookie/g, '刷新Cookie');
         })
-        const refreshAccounts = await collectBindAccounts(e, data);
+        const refreshAccounts = await collectBindAccounts(e, data, refreshStatus);
+        const summary = summarizeRefreshStatus(refreshStatus.values());
+        refreshAccounts.refreshSummary = summary;
         if (refreshAccounts.length && await replyBindImage(e, refreshAccounts, '米哈游刷新Cookie结果')) {
             return;
         }

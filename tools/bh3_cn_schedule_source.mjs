@@ -204,10 +204,13 @@ export function extractScheduleDataPosts(html, channel = DEFAULT_CHANNEL) {
   return [...new Map(posts.map((p) => [p.postId, p])).values()].sort((a, b) => b.postId - a.postId)
 }
 
-async function fetchText(url) {
+async function fetchText(url, { fetchImpl = globalThis.fetch, timeoutMs = 25_000 } = {}) {
   let res
   try {
-    res = await fetch(url, { headers: { 'user-agent': UA } })
+    res = await fetchImpl(url, {
+      headers: { 'user-agent': UA },
+      signal: AbortSignal.timeout(timeoutMs),
+    })
   } catch (err) {
     throw new Error(`访问排期数据源失败：${url}；${err?.cause?.message || err?.message || err}`)
   }
@@ -215,14 +218,40 @@ async function fetchText(url) {
   return await res.text()
 }
 
-export async function collectCnScheduleData({ channel = DEFAULT_CHANNEL, outDir = DEFAULT_OUT, terms = SEARCH_TERMS } = {}) {
+export async function collectCnScheduleData({
+  channel = DEFAULT_CHANNEL,
+  outDir = DEFAULT_OUT,
+  terms = SEARCH_TERMS,
+  fetchImpl = globalThis.fetch,
+  timeoutMs = 25_000,
+  retries = 2,
+  retryDelayMs = 500,
+} = {}) {
   const all = []
+  const failures = []
   for (const term of terms) {
-    const html = await fetchText(`https://t.me/s/${channel}?q=${encodeURIComponent(term)}`)
-    all.push(...extractScheduleDataPosts(html, channel))
+    const url = `https://t.me/s/${channel}?q=${encodeURIComponent(term)}`
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const html = await fetchText(url, { fetchImpl, timeoutMs })
+        all.push(...extractScheduleDataPosts(html, channel))
+        break
+      } catch (err) {
+        if (attempt < retries) {
+          if (retryDelayMs > 0) await new Promise(resolve => setTimeout(resolve, retryDelayMs * (attempt + 1)))
+        } else {
+          failures.push(`${term}: ${err?.message || err}`)
+        }
+      }
+    }
+    // A failed Telegram search must not prevent the remaining terms from
+    // returning usable posts.
   }
   const posts = [...new Map(all.map((p) => [p.postId, p])).values()].sort((a, b) => b.postId - a.postId)
-  if (!posts.length) throw new Error(`排期数据源没有找到 ${channel} 的崩三文字排期数据`)
+  if (!posts.length) {
+    if (failures.length === terms.length) throw new Error(`访问排期数据源失败（已重试 ${retries} 次）：\n${failures.join('\n')}`)
+    throw new Error(`排期数据源没有找到 ${channel} 的崩三文字排期数据${failures.length ? `；失败查询：${failures.join('；')}` : ''}`)
+  }
   const versions = {}
   for (const post of posts) {
     const key = post.version || 'unknown'
@@ -240,6 +269,7 @@ export async function collectCnScheduleData({ channel = DEFAULT_CHANNEL, outDir 
     source: 'public schedule text', sourceKind: 'text', channel,
     fetchedAt: new Date().toISOString(), queryTerms: terms,
     dataStatus: 'partial_no_dates',
+    failedQueries: failures,
     note: '文字泄漏提供了 Boss/环境，但多数帖子没有日期和期号，不能直接覆盖本地排期。',
     versions, posts,
   }

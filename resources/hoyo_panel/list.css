@@ -29,16 +29,16 @@ body {
   object-position: center 22%;
   pointer-events: none;
 }
-.bg-random { opacity: .85; filter: saturate(.9) blur(.5px); }
+.bg-random { opacity: 1; filter: saturate(1.06) brightness(1.06); }
 .bg-veil {
   position: absolute;
   inset: 0;
   z-index: 0;
   pointer-events: none;
   background: linear-gradient(168deg,
-    rgba(250, 252, 255, .72) 0%,
-    rgba(240, 245, 252, .66) 55%,
-    rgba(230, 238, 248, .76) 100%);
+    rgba(250, 252, 255, .12) 0%,
+    rgba(240, 245, 252, .16) 55%,
+    rgba(230, 238, 248, .22) 100%);
 }
 .page > .head,
 .page > .grid,
@@ -301,28 +301,28 @@ body.game-sr .page {
 body { background: #14161f; }
 .page { background: #14161f; color: #e8eaf0; }
 body.game-sr .page { background: #14161f; color: #e8eaf0; }
-.bg-random { opacity: 1; filter: saturate(1) brightness(.92) blur(.5px); }
-.bg-veil { background: linear-gradient(180deg, rgba(8,10,18,.42), rgba(8,10,18,.70)); }
-.head { background: rgba(4,7,13,.45); border: 1px solid rgba(255,255,255,.08); }
+.bg-random { opacity: 1; filter: saturate(1.08) brightness(1.08); }
+.bg-veil { background: linear-gradient(180deg, rgba(8,10,18,.06), rgba(8,10,18,.16)); }
+.head { background: rgba(18,24,35,.78); border: 1px solid rgba(255,255,255,.2); }
 .head-nick { color: #e8eaf0; }
-.subtitle { color: #9aa0b0; }
-.stat-pill { background: rgba(4,7,13,.5); border: 1px solid rgba(255,207,92,.28); }
+.subtitle { color: #e0e6f0; }
+.stat-pill { background: rgba(18,24,35,.8); border: 1px solid rgba(255,207,92,.48); }
 .pill-value { color: #ffcf5c; }
-.pill-label { color: #9aa0b0; }
-.cell-name { color: #e8eaf0; }
+.pill-label { color: #e0e6f0; }
+.cell-name { color: #fff; }
 .lv-badge { background: rgba(0,0,0,.72); color: #ffcf5c; border-color: rgba(255,255,255,.12); }
 .avatar { border-color: rgba(255,255,255,.18); }
-.footer { color: #9aa0b0; }
+.footer { color: #e0e6f0; }
 .head-svc { color: #3ddc84; }
 .group-rank.rank-4 { color: #cdd3e6; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.14); }
 .group-rank.rank-10 { color: #9aa0b0; background: rgba(0,0,0,.55); border-color: rgba(255,255,255,.12); }
 
 /* 顶栏：薄玻璃 + 明确文字色 */
-.head { background: rgba(10,13,20,.28); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.14); box-shadow: 0 6px 18px rgba(0,0,0,.28); }
+.head { background: rgba(18,24,35,.8); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid rgba(255,255,255,.22); box-shadow: 0 6px 18px rgba(0,0,0,.2); }
 .title { color: #ffcf5c; text-shadow: 0 1px 3px rgba(0,0,0,.65); }
 .head-nick { color: #ffffff; text-shadow: 0 1px 3px rgba(0,0,0,.65); }
-.subtitle { color: #c3c9d8; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
-.stat-pill { background: rgba(10,13,20,.42); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.subtitle { color: #e8edf5; text-shadow: 0 1px 2px rgba(0,0,0,.55); }
+.stat-pill { background: rgba(18,24,35,.82); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
 .avatar-wrap{width:150px;height:150px}.cell-name{font-size:20px;font-weight:700}
 
 /* ── 列表页最终样式（合并原末尾追加块） ── */
@@ -334,6 +334,33 @@ body.game-sr .page { background: #14161f; color: #e8eaf0; }
 .cell .badge-mark.mini .bm-text{font-size:13px;font-weight:800}
 .cons-badge{bottom:2px;left:2px;height:22px;min-width:22px;font-size:13px;line-height:20px}
 .lv-badge{right:2px;bottom:2px;height:20px;min-width:24px;font-size:12px;line-height:18px}
+.cell {
+  min-width: 0;
+  min-height: 176px;
+  padding: 10px 5px 8px;
+  box-sizing: border-box;
+  border: 2px solid rgba(255, 255, 255, .28);
+  border-radius: 9px;
+  background: rgba(18, 24, 35, .24);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, .12);
+}
+.cell.star5 { border-color: rgba(242, 190, 74, .92); }
+.cell.star4 { border-color: rgba(178, 126, 238, .92); }
+.cell .cell-src {
+  display: inline-block;
+  margin-top: 5px;
+  padding: 3px 8px;
+  border: 1px solid rgba(255, 255, 255, .2);
+  border-radius: 5px;
+  background: rgba(5, 12, 22, .86);
+  color: #e8edf5;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .8);
+}
+.cell .cell-src.mys { color: #8fe8ff; border-color: rgba(93, 213, 246, .55); }
+.cell .cell-src.enka { color: #9cffc7; border-color: rgba(61, 220, 132, .55); }
 .footer{display:grid;grid-template-columns:1fr auto;grid-template-rows:auto auto;align-items:center;row-gap:2px;font-size:15px}
 .upd-tip{display:inline-flex;align-items:center;gap:5px;grid-column:1;grid-row:1;justify-self:start}
 .upd-tip .dot{display:none}

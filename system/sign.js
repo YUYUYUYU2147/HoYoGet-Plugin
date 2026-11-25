@@ -17,7 +17,7 @@ import { mhyFetch } from './mhy_fetch.js';
 
 // genshin 的 NoteUser 必须动态加载：静态 import 在 genshin 缺失或版本变动时会让**整个插件**
 // 加载失败（ESM 解析阶段抛 ERR_MODULE_NOT_FOUND，没有 try/catch 兜底）。
-import { makeGenshinLoader } from './genshin_loader.js'
+import { getEventNoteUser, makeGenshinLoader } from './genshin_loader.js'
 const getNoteUser = makeGenshinLoader('model/mys/NoteUser.js', ['model/mys/NoteUser.js'])
 
 
@@ -175,6 +175,9 @@ const DEFAULT_SIGN_GAMES = ['gs', 'sr', 'zzz', 'bh3'];
 
 async function MysSign(e, games = DEFAULT_SIGN_GAMES) {
     if (!Array.isArray(games) || !games.length) games = DEFAULT_SIGN_GAMES;
+    // JiuLi 的消息分发可能只提供 e.runtime，不预先挂载 e.user。
+    // 绑定数据在 NoteUser 的 Stoken 文件里；先按 QQ 加载，避免误报未绑定。
+    e.user ||= await getEventNoteUser(e)
     const hasBh3Xhh = games.includes('bh3') && await hasXhhBh3Stoken(e.user_id);
     const xiaoyaoAll = getXiaoyaoEntries(e.user_id);
     if (
@@ -1595,6 +1598,7 @@ async function bbsPassportAvatar(account = {}) {
 
 async function BbsSign(e) {
     const all = /全部/.test(e.msg || '');
+    e.user ||= await getEventNoteUser(e)
     // 社区签到必须用 Stoken 文件里的 stoken（米游社 bbs-api 认 stoken，getMysUser 只有 ltoken 无法签社区）
     const accounts = getBbsAccounts(e);
     if (!accounts.length) {

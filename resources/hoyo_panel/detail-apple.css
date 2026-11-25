@@ -105,7 +105,7 @@ body {
 .attr { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; background: transparent; border-radius: 10px; padding: 7px 8px; }
 .attr:nth-child(odd) { background: transparent; }
 .attr + .attr { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .07); }
-.a-label { min-width: 0; color: var(--ap-mute); font-weight: 500; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a-label { min-width: 0; color: var(--ap-text); font-weight: 600; font-size: 13px; letter-spacing: .1px; text-shadow: 0 1px 2px rgba(0, 0, 0, .4); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .a-right { max-width: 64%; }
 .a-value {
   color: var(--ap-text);
@@ -414,7 +414,7 @@ body {
   white-space: nowrap;
 }
 .akasha .ak-rk {
-  width: 26px;
+  width: 50px;
   font-family: "SF Pro Display", -apple-system, sans-serif;
   font-size: 11.5px;
   font-weight: 600;
@@ -427,7 +427,7 @@ body {
   text-align: center;
 }
 .akasha .ak-nick {
-  width: 118px;
+  width: 104px;
   margin-left: 4px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -453,13 +453,37 @@ body {
   font-variant-numeric: tabular-nums;
   letter-spacing: -.2px;
 }
-/* 前三名：金 / 银 / 铜 */
-.akasha .ak-row:nth-child(2) .ak-rk { color: #ffd60a; }
-.akasha .ak-row:nth-child(3) .ak-rk { color: #d1d1d6; }
-.akasha .ak-row:nth-child(4) .ak-rk { color: #e08a4b; }
-.akasha .ak-row:nth-child(2) .ak-nick,
-.akasha .ak-row:nth-child(3) .ak-nick,
-.akasha .ak-row:nth-child(4) .ak-nick { color: #fff; font-weight: 500; }
+/* 前三名：金 / 银 / 铜（仅全服前 10 榜单；相邻名次榜不套用，避免误标） */
+.ak-board:not(.near) .ak-row:nth-child(2) .ak-rk { color: #ffd60a; }
+.ak-board:not(.near) .ak-row:nth-child(3) .ak-rk { color: #d1d1d6; }
+.ak-board:not(.near) .ak-row:nth-child(4) .ak-rk { color: #e08a4b; }
+.ak-board:not(.near) .ak-row:nth-child(2) .ak-nick,
+.ak-board:not(.near) .ak-row:nth-child(3) .ak-nick,
+.ak-board:not(.near) .ak-row:nth-child(4) .ak-nick { color: #fff; font-weight: 500; }
+
+/* 相邻名次里的「我」：整行高亮 + 左侧色条 */
+.akasha .ak-row.me {
+  margin: 1px -6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border-top-color: transparent;
+  background: linear-gradient(90deg, rgba(255, 214, 10, .22), rgba(255, 214, 10, .04));
+  box-shadow: inset 2px 0 0 #ffd60a;
+}
+.akasha .ak-row.me .ak-rk,
+.akasha .ak-row.me .ak-rdmg { color: #ffe58a; }
+.akasha .ak-row.me .ak-nick { color: #fff; font-weight: 700; }
+.akasha .ak-me-tag {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 13px;
+  color: #000;
+  background: #ffd60a;
+}
 .akasha .ak-row:nth-child(2) { border-top: 0; }
 .akasha .flag-img { border-radius: 3px; box-shadow: 0 0 0 .5px rgba(255, 255, 255, .25); }
 
@@ -588,3 +612,40 @@ body {
   background: rgba(255, 255, 255, .035);
   border: 1px solid rgba(255, 255, 255, .05);
 }
+
+/* ─────────────────────────────────────────────────────────────
+ * 整体提亮（用户反馈 Apple 风格偏暗）
+ * 统一抬高文字亮度、玻璃底与立绘氛围亮度，避免深灰玻璃把画面压暗。
+ * ───────────────────────────────────────────────────────────── */
+:root {
+  --ap-text: #ffffff;
+  --ap-sub: #c4c4c9;
+  --ap-mute: #b4b4ba;
+  --ap-glass: rgba(40, 40, 44, .46);
+  --ap-glass-hi: rgba(255, 255, 255, .18);
+}
+
+/* 立绘/氛围背景更亮 */
+.bg-layer.bg-char { opacity: 1; filter: brightness(1.12) saturate(1.06); }
+.bg-layer.bg-random { opacity: .62; filter: brightness(1.1); }
+
+/* 立绘上盖的压暗渐变减弱，露出更多画面 */
+.hero::before,
+.hero .hero-fade {
+  opacity: .72;
+}
+
+/* 玻璃卡更通透、更亮 */
+.card,
+.cont,
+.attrs,
+.ear-card,
+.rank-card,
+.dmg-card {
+  background: rgba(46, 46, 52, .42);
+  border-color: rgba(255, 255, 255, .14);
+}
+
+/* 词条行分隔与次级文字抬高，避免发灰 */
+.attr + .attr { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
+.a-weight { color: var(--ap-sub); }

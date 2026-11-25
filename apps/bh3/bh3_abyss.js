@@ -4,6 +4,7 @@ import puppeteer from '../../../../lib/puppeteer/puppeteer.js';
 import moment from 'moment';
 import { getCurrentAbyssInfoByEvent, formatCurrentAbyssInfo, getBh3BossCodex } from '../../system/bh3_abyss_boss.js';
 import { sendBh3Image } from '../../system/bh3_image.js';
+import { BH3_BARE_ABYSS_RULE } from '../../system/bh3_command_rules.js';
 
 // genshin 的 NoteUser 必须动态加载：静态 import 在 genshin 缺失或版本变动时会让**整个插件**
 // 加载失败（ESM 解析阶段抛 ERR_MODULE_NOT_FOUND，没有 try/catch 兜底）。
@@ -149,6 +150,7 @@ export class bh3_abyss extends plugin {
       event: 'message',
       priority: pluginPriority('bh3_abyss', 100),
       rule: [
+        { reg: BH3_BARE_ABYSS_RULE.source, fnc: 'abyss' },
         { reg: '^[#!！]*(崩三|崩坏3|崩坏三|BH3)?(当前深渊|深渊[Bb]oss|深渊信息|本期深渊)$', fnc: 'abyssBoss' },
         { reg: '^[#!！]*(崩三|崩坏3|崩坏三|BH3)(深渊|战报|超弦)$', fnc: 'abyss' },
         { reg: '^[#!！]*(崩三|崩坏3|崩坏三|BH3)(旧深渊|原深渊)$', fnc: 'oldAbyss' },
