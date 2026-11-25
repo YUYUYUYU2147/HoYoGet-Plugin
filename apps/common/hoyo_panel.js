@@ -766,6 +766,12 @@ function detailAttrRows(profile, game, weights = {}) {
   }).filter(Boolean)
 }
 
+/** 天赋满级判定：原神基础满级 10，星铁行迹满级通常 10/15。original 达到 10 视为满级。 */
+function isGsMax(original, game = 'gs') {
+  const cap = Number(original) || 0
+  return cap >= 10
+}
+
 /** 天赋 / 行迹：{a,e,q} 或数组，统一成 [{label, level}] */
 function detailTalents(profile, game, imgs = {}) {
   const t = profile?.talent || {}
@@ -774,13 +780,20 @@ function detailTalents(profile, game, imgs = {}) {
     : ['普攻', '战技', '爆发']
   const keys = game === 'sr' ? ['a', 'e', 'q', 't', 'z'] : ['a', 'e', 'q']
   const out = []
-  /* 天赋图标与命座同源：miao 的 char.imgs 里以 a/e/q/t/z 为键存文件名 */
+  /* 天赋图标与命座同源：miao 的 char.imgs 里以 a/e/q/t/z 为键存文件名。
+     miao 的天赋项形如 { level, original }：level 为当前显示等级（含命座加成），
+     original 为基础满级（通常 10）。满级判定用 original>=10，显示用 level。 */
   const push = (label, item, key) => {
-    const lv = Number(item?.original ?? item?.level ?? item) || 0
-    if (lv > 0) {
+    const raw = item
+    const level = Number(raw?.level ?? raw?.original ?? raw) || 0
+    const original = Number(raw?.original ?? raw?.level ?? raw) || 0
+    if (level > 0) {
+      const max = isGsMax(original, game)
       out.push({
         label,
-        level: lv,
+        level,
+        max: original,
+        isMax: max,
         icon: stripSlash(imgs?.[key] || imgs?.[`talent${key}`] || ''),
       })
     }
