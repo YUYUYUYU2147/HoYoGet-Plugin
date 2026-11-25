@@ -90,7 +90,7 @@ const repeat = n => Array.from({ length: Math.max(0, Math.min(20, Math.floor(Num
  * 图片已经拷进本插件，miao 装了/没装都不影响。
  */
 const miaoResPath = () => '../../../../..' + '/' + metaResRel()
-import { buildGsAbyss, buildSrChallengeData, SR_CFG, timeCalc, elemIcon } from '../../system/abyss_stat.js'
+import { buildGsAbyss, buildSrChallengeData, SR_CFG, timeCalc, elemIcon, normalizeGsCharDetail } from '../../system/abyss_stat.js'
 import { buildRadar } from '../../system/radar.js'
 import { getRoleProfile } from '../../system/roleProfile.js'
 
@@ -332,23 +332,46 @@ export class abyss_stat extends plugin {
     if (!ids.size) return {}
     try {
       const miao = await import('#hoyo.miao.models')
-      /* 角色详情需要 cookie 权限：部分环境 init(e,'all') 拿到的是 roleIndex（无 CK），
-         那样 getCharacter 会返回空，角色卡就整片空白 */
+      /* 角色详情必须用「本深渊记录对应的那个 uid + 本人 CK」来取。
+         注意：新版 character/list 返回的是 { list: [...] }，而内置 miao 的
+         setMysCharData 只认 { avatars: [...] }，所以必须先归一化，否则即使
+         接口 retcode=0 也会被当成「没有角色」（看着像 CK 失效，其实不是）。 */
+      const normalize = d => {
+        const n = normalizeGsCharDetail(d)
+        return Array.isArray(n?.avatars) && n.avatars.length ? n : null
+      }
       let detail = null
       try {
-        const miaoInit = miao.MysApi.init
-        const cookieMys = await miaoInit(e, 'cookie')
-        if (cookieMys) detail = await cookieMys.getCharacter()
-      } catch (_) { /* 退回下面用 all 的实例 */ }
-      if (!detail?.avatars) detail = await mys.getCharacter()
-      if (!detail?.avatars) {
-        logger.mark?.(`[HoYoGet][abyss_stat] 角色详情为空（getCharacter 未返回 avatars），跳过角色卡`)
+        detail = normalize(await mys.getCharacter())
+      } catch (err) {
+        logger.mark?.(`[HoYoGet][abyss_stat] record-mys.getCharacter 抛错：${err?.message || err}`)
+      }
+      /* 角色详情需要 cookie 权限：部分环境返回的 mys 无 CK，getCharacter 会返回空 */
+      if (!detail) {
+        /* 注意：MysApi.init(e,'cookie') 会把 e._mys 覆盖成 cookie 缓存里的那个账号，
+           之后 Player.create(e) 就会按那个（可能是错的）账号取角色。这里先存起来还原。 */
+        const prevMys = e._mys
+        try {
+          const cookieMys = await miao.MysApi.init(e, 'cookie')
+          if (cookieMys) detail = normalize(await cookieMys.getCharacter())
+        } catch (err) {
+          logger.mark?.(`[HoYoGet][abyss_stat] cookie-mys.getCharacter 抛错：${err?.message || err}`)
+        } finally {
+          e._mys = prevMys
+        }
+      }
+      /* 先按 uid 构造 Player（会自动读取本地 PlayerData 缓存，里面通常已有完整角色）。
+         接口临时失败时用本地缓存兜底，避免角色卡整块消失。 */
+      const player = miao.Player.create(mys.uid || e._mys?.uid || e.uid, 'gs')
+      if (detail) player.setMysCharData(detail)
+      else logger.mark?.(`[HoYoGet][abyss_stat] 角色详情接口为空，改用本地 PlayerData 缓存`
+        + ` | uid=${mys.uid} cookieUid=${e._mys?.uid} retcode=${e?._retcode ?? '-'}`)
+      const ret = player.getAvatarData([...ids]) || {}
+      if (!Object.keys(ret).length) {
+        logger.mark?.(`[HoYoGet][abyss_stat] 角色卡为空：队列角色 ${[...ids].join(',')}`
+          + ` | 缓存角色 ${(player.getAvatarIds?.() || []).join(',')}`)
         return {}
       }
-      // Player.create 传的是 e（内部取 e._mys.uid / e.uid），不是 mys 实例
-      const player = miao.Player.create(e)
-      player.setMysCharData(detail)
-      const ret = player.getAvatarData([...ids]) || {}
       /* 左栏要列出每队的圣遗物详情（单件：套装/等级/主词条/副词条），
          getAvatarData 只给套装汇总，单件要单独取，失败忽略 */
       for (const id of Object.keys(ret)) {
@@ -426,15 +449,27 @@ export class abyss_stat extends plugin {
     if (!ids.size) return {}
     try {
       const miao = await import('#hoyo.miao.models')
+      /* 同原神：先用战绩记录对应的那条 mys（uid/游戏正确），再按需补 cookie 权限 */
       let detail = null
       try {
-        const cookieMys = await miao.MysApi.init(e, 'cookie')
-        if (cookieMys) detail = await cookieMys.getCharacter()
-      } catch (_) { /* 退回当前实例 */ }
-      if (!detail?.avatars) detail = await mys.getCharacter()
-      if (!detail?.avatars) return {}
-      const player = miao.Player.create(e)
-      player.setMysCharData(detail)
+        detail = await mys.getCharacter()
+      } catch (_) { /* 退回 cookie 权限实例 */ }
+      if (!detail?.avatars && !detail?.avatar_list) {
+        /* MysApi.init(e,'cookie') 会覆盖 e._mys，先存后还原，避免 Player 取到错的账号 */
+        const prevMys = e._mys
+        try {
+          const cookieMys = await miao.MysApi.init(e, 'cookie')
+          if (cookieMys) detail = await cookieMys.getCharacter()
+        } catch (_) { /* 用上面的结果兜底 */ } finally {
+          e._mys = prevMys
+        }
+      }
+      if (!detail?.avatars && !detail?.avatar_list) {
+        logger.mark?.(`[HoYoGet][abyss_stat] 星铁角色详情接口为空，改用本地 PlayerData 缓存 | uid=${mys.uid}`)
+      }
+      /* 用战绩记录的 uid 构造 Player（会读取本地缓存），绝不能用可能被 cookie 缓存污染的 e._mys */
+      const player = miao.Player.create(mys.uid || e._mys?.uid || e.uid, 'sr')
+      if (detail?.avatars || detail?.avatar_list) player.setMysCharData(detail)
       return player.getAvatarData([...ids]) || {}
     } catch (err) {
       logger.debug?.(`[HoYoGet][abyss_stat] 星铁角色详情获取失败：${err?.message || err}`)

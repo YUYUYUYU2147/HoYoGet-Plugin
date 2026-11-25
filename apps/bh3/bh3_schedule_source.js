@@ -29,7 +29,10 @@ export class bh3_schedule_source extends plugin {
     try {
       const record = await collectCnScheduleData()
       const versions = Object.keys(record.versions || {})
-      const tip = `已抓取公开文字排期（${versions.join('、')}），写入 latest-data.json；日期待校对`
+      const partial = record.failedQueries?.length
+        ? `；另有 ${record.failedQueries.length} 个查询暂时失败，已保留其他结果`
+        : ''
+      const tip = `已抓取公开文字排期（${versions.join('、')}），写入 latest-data.json；日期待校对${partial}`
       if (e) return e.reply(tip)
       logger.mark?.(`[HoYoGet][bh3_schedule_source] ${tip}`)
       return record

@@ -4,6 +4,7 @@ import fs from 'fs';
 import { mhy, render, api, config, yaml, pluginPriority, makeForwardMsg, mhyFetch } from '#HoYoGet';
 import { guardModuleByFile } from '../../system/modules.js'
 import { getCachedStokenRole, saveCachedStokenRole } from './uid_panel.js';
+import { getAllStaminaScope, getTlPrefixGame } from '../../system/tl_command_scope.js';
 
 // genshin 的 NoteUser 必须动态加载：静态 import 在 genshin 缺失或版本变动时会让**整个插件**
 // 加载失败（ESM 解析阶段抛 ERR_MODULE_NOT_FOUND，没有 try/catch 兜底）。
@@ -95,6 +96,7 @@ export class TL extends plugin {
   async note_(e) {
     if (!config().Tl) return false;
     let hasAllData = false;
+    const sourceMsg = e.raw_message || e.msg || '';
     const rawMsg = (e.msg || '').replace(/^(#|\*|%|!|！)*/, '').trim();
     const fullMsg = getEventText(e).replace(/^(#|\*|%|!|！)*/, '').trim();
     const detectMsg = `${fullMsg} ${rawMsg}`;
@@ -102,14 +104,15 @@ export class TL extends plugin {
     const isZZZ = detectMsg.includes('绝区零');
     const isBH3 = /崩三|崩坏3|崩坏三|BH3/i.test(detectMsg);
     const isGenshinOnly = /原神/.test(detectMsg);
-    /* 纯符号前缀会被 game_prefix 归一化成默认游戏：例如用 # 开头的
-       「全部体力」会带上 hoyoGetGame=gs。但「体力」「全部体力」这类没有
-       游戏名的全局指令不能被这个默认值截成原神，否则只查原神。 */
+    /* 纯符号前缀会被 game_prefix 归一化成默认游戏；「全部体力」按原始前缀
+       选择对应游戏，裸命令才是全部游戏。其它聚合命令仍忽略默认游戏前缀。 */
     const queryAllCommands = ['体力', '米哈游体力', '全体力', '四游戏体力', '米游社体力', '体力总览'];
-    const isAllGamesAll = rawMsg === '全部体力';
+    const allStaminaScope = getAllStaminaScope(sourceMsg);
+    const prefixedGame = allStaminaScope?.type === 'game' ? allStaminaScope.game : getTlPrefixGame(sourceMsg);
+    const isAllGamesAll = rawMsg === '全部体力' && allStaminaScope?.type !== 'game';
     const isGlobalCommand = isAllGamesAll || queryAllCommands.includes(rawMsg);
-    const singleGameKey = !isGlobalCommand && ['gs', 'sr', 'zzz', 'bh3'].includes(e.hoyoGetGame)
-      ? e.hoyoGetGame
+    const singleGameKey = !isGlobalCommand && (prefixedGame || ['gs', 'sr', 'zzz', 'bh3'].includes(e.hoyoGetGame))
+      ? prefixedGame || e.hoyoGetGame
       : isGenshinOnly ? 'gs' : isStarRail ? 'sr' : isZZZ ? 'zzz' : isBH3 ? 'bh3' : '';
     const isGameAll = !!singleGameKey && /全部体力/.test(detectMsg);
     const isQueryAll = isGlobalCommand && queryAllCommands.includes(rawMsg);

@@ -4,8 +4,8 @@ body {
   width: 760px;
   background: #14161f;
   font-family: "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
-  color: #e8eaf0;
-  text-shadow: 0 1px 3px rgba(0,0,0,.6);
+  color: #f7f8fb;
+  text-shadow: 0 1px 3px rgba(0,0,0,.85);
 }
 
 body::after {
@@ -13,7 +13,7 @@ body::after {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: rgba(4,7,13,.45);
+  background: rgba(4,7,13,.18);
   pointer-events: none;
 }
 
@@ -30,7 +30,7 @@ body::after {
   content: "";
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(4,7,13,.24), rgba(4,7,13,.68));
+  background: linear-gradient(180deg, rgba(4,7,13,.12), rgba(4,7,13,.28));
 }
 
 .wrap {
@@ -75,14 +75,17 @@ body::after {
 }
 
 .player-info .label {
-  font-size: 13px;
-  color: #9aa0b0;
-  margin-top: 2px;
+  font-size: 15px;
+  line-height: 1.35;
+  font-weight: 700;
+  color: #fff;
+  margin-top: 4px;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, .95), 0 0 8px rgba(0, 0, 0, .75);
 }
 
 .label-tip {
   font-size: 13px;
-  color: #7a8098;
+  color: #e0e6f0;
   margin-top: 8px;
   padding-left: 14px;
 }
@@ -95,6 +98,9 @@ body::after {
 .cont {
   border-radius: 10px;
   padding: 10px 0;
+  background: rgba(15, 20, 30, .58);
+  border: 1px solid rgba(255, 255, 255, .18);
+  box-shadow: 0 5px 18px rgba(0, 0, 0, .2);
 }
 
 .char-list {
@@ -209,7 +215,7 @@ body::after {
   margin-top: 1px;
   font-size: 9px;
   line-height: 12px;
-  color: #8b93a7;
+  color: #d4dbe7;
 }
 .char-item .src.enka {
   color: #3ddc84;
@@ -242,7 +248,7 @@ body::after {
 }
 
 .score-tag.no-score {
-  color: #6a7090;
+  color: #c4ccda;
   font-weight: 400;
   transform: scale(0.85);
 }

@@ -2139,14 +2139,14 @@ async function normalizeDetail(a, uid) {
   return { uid: charData.uid, charData }
 }
 
-// 前缀刻意收窄到「不带 #」：
+// 米游社面板：用有无 # 区分游戏
 //   「米游社更新面板」  → 绝区零（本插件）
 //   「#米游社更新面板」 → 原神（miao-plugin，已有的约定）
-// 带 % 会被绝区零前缀规则（zzzReg = /^#?(%|％|绝区零|zzz)+/）先一步吃掉，实测抢不到，
-// 所以绝区零这边干脆不用任何前缀，用有无 # 来区分两个游戏。
+// 普通更新同时接受 % / ％（JiuLi 下原始消息直接到达本插件）和 #绝区零 / zzz / 绝区，
+// 兼容其它框架先把 % 规范化成 #绝区零 的情况。
 const CMD_REG = /^(?:米游社|%|#?绝区零)?\s*米游社\s*(更新|刷新)\s*(全部)?\s*面板$/
 // %更新面板 / #绝区零更新面板 → Enka 公开接口（不需要 CK）
-const ENKA_UPDATE_REG = /^(?:#?绝区零|zzz|绝区)\s*(?:更新|刷新)(?:全部|全局|所有|全服|本地)?(?:展柜)?面板(?:列表)?$/
+const ENKA_UPDATE_REG = /^(?:[%％]|#?绝区零|zzz|绝区)\s*(?:(?:更新|刷新)(?:全部|全局|所有|全服|本地)?(?:展柜)?面板|(?:全部|全局|所有|全服|本地)?(?:展柜)?面板(?:更新|刷新))(?:列表)?$/
 // 详情新格式：米游社<名字>面板（如 米游社南宫羽面板）；保留旧「米游社面板 <名字>」兼容。
 // 负向预查 (?!更新|刷新) 避免与「米游社更新面板 / 米游社刷新面板」抢。
 // 也接受绝区零常用的 % 前缀；%zzz/%绝区零 仍留给 ZZZ-Plugin，避免把它的指令吃掉
@@ -3056,7 +3056,10 @@ export class zzz_panel_list extends plugin {
         updatedCount: cards.filter(c => c.updated).length,
         ...extra,
         ...getPlayerBadge(e, gamePlayer),
-      }, { e, ret: true, dsf: ZZZ_PANEL_DSF })
+      /* 列表模板只有 760px 宽，而当前 JiuLi 渲染器不消费 deviceScaleFactor，
+         dsf 实际不会放大像素，输出只有 760px，比原神/星铁 1180px 宽的列表糊很多。
+         这里改用 CSS zoom：760 × 3 = 2280px，和原神/星铁列表的约 2266px 对齐。 */
+      }, { e, ret: true, pct: 3 })
       await rememberPanelBg2Msg(img, e.__panelBg, e)
       return img
     } catch (err) {

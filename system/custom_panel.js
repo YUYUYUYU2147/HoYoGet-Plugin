@@ -158,8 +158,46 @@ export function pickUserPanelArt(game, names = []) {
   const g = ['gs', 'sr', 'zzz'].includes(game) ? game : 'gs'
   for (const name of names.flatMap(n => nameVariants(n))) {
     const dir = path.join(CUSTOM_PANEL_ROOT, g, name)
-    try { if (!pickInDir(dir)) { for (const b of normalDirCandidates(g)) { let f2 = []; try { f2 = fs.readdirSync(path.join(b, name)).filter(f => /\.(png|jpe?g|webp)$/i.test(f)).sort() } catch (e) { } if (f2.length) { const bf = f2[Math.floor(Math.random() * f2.length)]; fs.mkdirSync(dir, { recursive: true }); const dp = path.join(dir, bf); if (!fs.existsSync(dp)) { try { fs.linkSync(path.join(b, name, bf), dp) } catch (e) { fs.copyFileSync(path.join(b, name, bf), dp) } } break } } } } catch (e) { }
-  const hit = pickInDir(dir)
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      const existing = new Set(fs.readdirSync(dir))
+      const hashes = new Map()
+      const fileHash = file => {
+        if (!hashes.has(file)) hashes.set(file, crypto.createHash('sha1').update(fs.readFileSync(path.join(dir, file))).digest('hex'))
+        return hashes.get(file)
+      }
+
+      /* 各配置图库与咕咕牛仓库属于同一自定义图库层：先汇入本地角色目录，
+         再从合并后的图片中随机选取，避免永远优先命中候选列表中的第一个来源。 */
+      for (const base of normalDirCandidates(g)) {
+        for (const sourceName of nameVariants(name)) {
+          const sourceDir = path.join(base, sourceName)
+          let files = []
+          try { files = fs.readdirSync(sourceDir).filter(f => /\.(png|jpe?g|webp)$/i.test(f)).sort() } catch { continue }
+          for (const file of files) {
+            const source = path.join(sourceDir, file)
+            try {
+              const ext = path.extname(file)
+              const baseName = path.basename(file, ext)
+              let target = path.join(dir, file)
+              if (existing.has(file)) {
+                const hash = crypto.createHash('sha1').update(fs.readFileSync(source)).digest('hex')
+                if (fileHash(file) === hash) continue
+                const uniqueName = `${baseName}-${hash.slice(0, 8)}${ext}`
+                if (existing.has(uniqueName)) continue
+                target = path.join(dir, uniqueName)
+                existing.add(uniqueName)
+              } else {
+                existing.add(file)
+              }
+              try { fs.linkSync(source, target) } catch { fs.copyFileSync(source, target) }
+            } catch { /* 单张图不可用时继续合并其他图片 */ }
+          }
+        }
+      }
+    } catch { /* 本地图库不可用时继续尝试其他命名 */ }
+
+    const hit = pickInDir(dir)
     if (!hit) continue
     // pickInDir 返回的是 miao 的格式，这里换算成插件内的路径
     return `hoyo_panel/images/panel/${g}/${encodeURIComponent(name)}/${hit.split('/').pop()}`

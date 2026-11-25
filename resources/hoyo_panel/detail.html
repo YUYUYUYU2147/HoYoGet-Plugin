@@ -480,10 +480,14 @@
             {{/if}}
 
             {{if akasha.rows.length}}
-            <div class="ak-board">
+            <div class="ak-board{{if akasha.neighbor}} near{{/if}}">
+              {{if akasha.neighbor}}
+              <div class="ak-title">全球相邻名次<span class="sw-note">以我的伤害值上下截取 · 共 {{akasha.total}} 人</span></div>
+              {{else}}
               <div class="ak-title">全服前 10 · 共 {{akasha.total}} 人</div>
+              {{/if}}
               {{each akasha.rows r}}
-              <div class="ak-row">
+              <div class="ak-row{{if r.isMe}} me{{/if}}">
                 <span class="ak-rk">{{r.rank}}</span>
                 <span class="ak-flag">
                   {{if r.flag}}
@@ -492,7 +496,7 @@
                   <svg class="flag-globe" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c2.7 3.1 2.7 14.9 0 18"/><path d="M12 3c-2.7 3.1-2.7 14.9 0 18"/></svg>
                   {{/if}}
                 </span>
-                <span class="ak-nick">{{r.nickname}}</span>
+                <span class="ak-nick">{{r.nickname}}{{if r.isMe}}<i class="ak-me-tag">我</i>{{/if}}</span>
                 <span class="ak-wq">{{r.consText}}</span>
                 <span class="ak-rdmg">{{r.dmgText}}</span>
               </div>

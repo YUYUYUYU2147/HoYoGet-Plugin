@@ -88,7 +88,10 @@ body {
 /* ───── 左侧：立绘 ───── */
 .hero {
   position: relative;
-  min-height: 430px;
+  width: 600px;
+  height: 500px;
+  min-height: 500px;
+  box-sizing: border-box;
   border-radius: 14px;
   overflow: hidden;
   background:
@@ -377,7 +380,7 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
   filter: brightness(1.15);
 }
 
-.a-label { min-width: 0; font-size: 13px; font-weight: 700; color: #9fb8cc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.a-label { min-width: 0; font-size: 13px; font-weight: 800; color: #eef6ff; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 1px 2px rgba(0, 0, 0, .55); }
 /* 词条权重徽章：双爆 100 这类高权重给金色，其余中性色 */
 .a-weight {
   flex: none;
@@ -817,7 +820,7 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
 
 .ak-row {
   display: grid;
-  grid-template-columns: 18px 20px 1fr 44px 62px;
+  grid-template-columns: 52px 20px 1fr 44px 62px;
   gap: 5px;
   align-items: center;
   padding: 2px 0;
@@ -850,6 +853,30 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
   text-overflow: ellipsis;
 }
 .ak-rdmg { text-align: right; font-weight: 800; color: #ffd27a; }
+
+/* 相邻名次里的「我」：整行高亮 + 左侧色条，便于在大量近似分里一眼定位 */
+.ak-row.me {
+  position: relative;
+  margin: 1px -6px;
+  padding: 3px 6px;
+  border-radius: 6px;
+  background: linear-gradient(90deg, rgba(255, 210, 122, .22), rgba(255, 210, 122, .05));
+  box-shadow: inset 2px 0 0 #ffd27a;
+}
+.ak-row.me .ak-rk { color: #ffe4a6; }
+.ak-row.me .ak-nick { color: #fff; font-weight: 800; }
+.ak-row.me .ak-rdmg { color: #ffe4a6; }
+.ak-me-tag {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 900;
+  line-height: 13px;
+  color: #08192b;
+  background: #ffd27a;
+}
 
 /* ───── 星铁工坊：遗器排名 / 队伍配队（替代星铁缺失的 Akasha 模块） ───── */
 .sw-note {
@@ -1340,4 +1367,28 @@ body.game-sr .wq-passive {
 .cons-item.on .cons-img{filter:brightness(1.3) saturate(1.15)}body.elem-electro{--elem-fill:rgba(164,118,255,.7);--elem-glow:rgba(175,125,255,.85)}
 body.elem-pyro{--elem-fill:rgba(255,118,76,.7)}body.elem-hydro{--elem-fill:rgba(64,146,255,.68)}body.elem-cryo{--elem-fill:rgba(84,194,255,.66)}body.elem-dendro{--elem-fill:rgba(128,212,62,.66)}
 .hero{margin-bottom:30px}
-.splash{object-position:28% 16%;transform:scale(1.06) translateX(0)}
+.hero .splash {
+  inset: auto;
+  top: 0;
+  left: -545px;
+  width: 1400px;
+  height: 500px;
+  object-fit: contain;
+  object-position: center;
+  transform: none;
+}
+
+/* ─────────────────────────────────────────────────────────────
+ * 整体提亮（用户反馈默认风格也偏暗）
+ * 抬高立绘/氛围背景亮度、减弱暗角，并提亮次级文字，避免发灰发闷。
+ * ───────────────────────────────────────────────────────────── */
+.bg-layer { opacity: .6; }
+.bg-layer.bg-char { opacity: .85; filter: brightness(1.08) saturate(1.05); }
+.bg-layer.bg-random { opacity: .65; }
+/* 卡片底色略提一档，暗角减弱 */
+.card {
+  background:
+    radial-gradient(620px 340px at 84% -12%, rgba(102, 182, 246, .4), transparent 66%),
+    radial-gradient(520px 300px at 6% 106%, rgba(48, 122, 202, .38), transparent 64%),
+    linear-gradient(158deg, #1b4468 0%, #133252 48%, #0b2036 100%);
+}

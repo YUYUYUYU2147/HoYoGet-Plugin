@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta http-equiv="content-type" content="text/html;charset=utf-8" />
+    <link rel="stylesheet" type="text/css" href="{{ppath}}hoyo_panel/damage.css" />
+  </head>
+  <body class="theme-{{elemKey}} game-{{game}}" {{sys.scale}}>
+    <main class="poster">
+      <div class="backdrop">
+        {{if randomBg}}
+        <img class="bg-photo" src="{{randomBg}}" alt="" onerror="this.style.display='none'">
+        {{else if splash}}
+        <img class="splash" src="{{_miao_path}}{{splash}}" alt="" onerror="this.style.display='none'">
+        {{/if}}
+        <div class="halo"></div>
+        <div class="mesh"></div>
+        <div class="shade"></div>
+      </div>
+
+      <div class="content">
+        <header class="hero">
+          <div class="hero-left">
+            <div class="portrait">
+              {{if face}}<img src="{{_miao_path}}{{face}}" alt="" onerror="this.style.display='none'">{{/if}}
+              <span class="portrait-ring"></span>
+              {{if elemIcon}}<span class="elem-tag has-icon" title="{{elemCn}}"><img src="{{ppath}}{{elemIcon}}" alt="{{elemCn}}"></span>{{else if elemCn}}<span class="elem-tag">{{elemCn}}</span>{{/if}}
+            </div>
+            <div class="identity">
+              <div class="eyebrow"><i></i>{{gameCn}} / DAMAGE ANALYSIS</div>
+              <h1>{{name}}</h1>
+              <div class="meta">
+                <span class="meta-item">UID {{uid}}</span>
+                <span class="meta-item">Lv.{{level}}</span>
+                <span class="meta-item">{{cons}}{{if game === 'sr'}}星魂{{else}}命之座{{/if}}</span>
+                {{if weaponName}}<span class="meta-item weapon">{{weaponName}}</span>{{/if}}
+              </div>
+            </div>
+          </div>
+          <div class="target">
+            <span class="target-kicker">TARGET</span>
+            <div class="target-name">Lv.{{enemyLv}}</div>
+            <div class="target-desc">{{if enemyName}}{{enemyName}}{{else}}标准敌人{{/if}}</div>
+          </div>
+        </header>
+
+        <section class="damage-card">
+          <div class="damage-copy">
+            {{if skillIcon}}<img class="damage-watermark" src="{{_miao_path}}{{skillIcon}}" alt="" onerror="this.style.display='none'">{{/if}}
+            <div class="damage-label"><span class="live-dot"></span>当前计算 <b>{{selectedTitle}}</b></div>
+            <div class="damage-row">
+              <strong class="damage-value">{{selectedAvg}}</strong>
+              <div class="damage-unit"><span>期望伤害</span><em>DMG</em></div>
+            </div>
+            <div class="damage-foot">
+              <div><span>暴击伤害</span><b>{{selectedCrit}}</b></div>
+              <div><span>计算规则</span><b>{{createdBy}}</b></div>
+              <div><span>技能序号</span><b>{{if damageIndex}}{{damageIndex}}{{else}}01{{/if}}</b></div>
+            </div>
+          </div>
+
+          <aside class="build">
+            <div class="build-head">配装概览 <span>BUILD</span></div>
+            {{if weaponName}}
+            <div class="gear">
+              {{if weaponIcon}}<img src="{{_miao_path}}{{weaponIcon}}" alt="" onerror="this.style.display='none'">{{/if}}
+              <div class="gear-text"><span>武器 / 光锥</span><b>{{weaponName}}</b></div>
+              {{if weaponStar}}<em>{{weaponStar}}★</em>{{/if}}
+            </div>
+            {{/if}}
+            {{if artisName}}
+            <div class="gear">
+              {{if artisIcon}}<img class="relic" src="{{_miao_path}}{{artisIcon}}" alt="" onerror="this.style.display='none'">{{/if}}
+              <div class="gear-text"><span>遗器 / 圣遗物</span><b>{{artisName}}</b></div>
+            </div>
+            {{/if}}
+            <div class="stats">
+              {{each stats stat}}
+              <div class="stat"><span>{{stat.label}}</span><b>{{stat.value}}</b></div>
+              {{/each}}
+            </div>
+          </aside>
+        </section>
+
+        <div class="analysis{{if !calcInfo || !buffs.length}} single{{/if}}">
+          {{if calcInfo}}
+          <section class="panel formula">
+            <div class="panel-head"><div class="panel-title"><i>01</i><b>计算过程</b></div><span>期望伤害逐步代入</span></div>
+            <div class="formula-main">{{calcInfo.formula}}</div>
+            <div class="formula-base"><span>{{calcInfo.baseFormula}}</span><b>{{calcInfo.baseSubstitution}}</b></div>
+            <div class="steps">
+              {{each calcInfo.steps step}}
+              <div class="step"><span>{{step.label}}</span><code>{{step.expression}}</code><b>{{step.result}}</b></div>
+              {{/each}}
+              <div class="step final"><span>最终期望伤害</span><b>{{selectedAvg}}</b><i>DMG</i></div>
+            </div>
+          </section>
+          {{/if}}
+
+          {{if buffs.length}}
+          <section class="panel buffs">
+            <div class="panel-head"><div class="panel-title"><i>{{if calcInfo}}02{{else}}01{{/if}}</i><b>生效 Buff</b></div><span>{{buffs.length}} 项</span></div>
+            <ul>
+              {{each buffs buff}}<li><span></span>{{buff}}</li>{{/each}}
+            </ul>
+          </section>
+          {{/if}}
+        </div>
+
+        <section class="panel skills">
+          <div class="panel-head"><div class="panel-title"><i>{{if calcInfo}}03{{else}}02{{/if}}</i><b>招式伤害</b></div><span>{{totalRows}} 项</span></div>
+          <div class="hint">发送 <b>{{switchCommand}}</b> 切换计算项目</div>
+          <div class="skill-table">
+            <div class="skill-head"><span>技能 / 招式</span><span>暴击伤害</span><span>期望伤害</span></div>
+            {{each rows row}}
+            <div class="skill-row{{if row.selected}} selected{{/if}}">
+              <span class="skill-name"><i>{{row.index}}</i>{{row.title}}{{if row.selected}}<em>当前计算</em>{{/if}}</span>
+              <b>{{row.crit}}</b>
+              <b>{{row.avg}}</b>
+            </div>
+            {{/each}}
+            {{if totalRows > rows.length}}<div class="more">其余 {{totalRows - rows.length}} 项未显示</div>{{/if}}
+          </div>
+        </section>
+
+        {{if matrix.length}}
+        <section class="panel matrix">
+          <div class="panel-head"><div class="panel-title"><i>{{if calcInfo}}04{{else}}03{{/if}}</i><b>属性对照</b></div><span>属性变化后的期望伤害</span></div>
+          <div class="matrix-scroll"><table>
+            <thead><tr><th>属性变化</th>{{each attrLabels label}}<th>{{label}}</th>{{/each}}</tr></thead>
+            <tbody>{{each matrix row}}<tr><th>{{row.label}}</th>{{each row.cells cell}}<td class="{{cell.type}}">{{cell.text}}</td>{{/each}}</tr>{{/each}}</tbody>
+          </table></div>
+        </section>
+        {{/if}}
+
+        <footer class="foot">
+          <span>伤害数据按当前面板与角色计算规则估算</span>
+          <span>{{@copy()}}</span>
+        </footer>
+      </div>
+    </main>
+  </body>
+</html>
