@@ -58,6 +58,19 @@
             </div>
             {{/if}}
 
+            {{if talents.length === 3 && game === 'gs'}}
+            <div class="talent-icons">
+              {{each talents t}}
+              <div class="talent-icon{{if t.isMax}} is-max{{/if}}" title="{{t.label}} Lv.{{t.level}}">
+                <span class="ti-ring">
+                  {{if t.icon}}<img class="ti-img" src="{{_miao_path}}{{t.icon}}" onerror="this.style.display='none'">{{/if}}
+                  {{if t.isMax}}<i class="ti-crown"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 7l4.5 4L12 5l4.5 6L21 7l-1.6 11H4.6L3 7z"/></svg></i>{{/if}}
+                  <span class="ti-lv">{{t.level}}</span>
+                </span>
+              </div>
+              {{/each}}
+            </div>
+            {{/if}}
             <div class="attrs">
               {{each attrs a}}
               <div class="attr">
@@ -225,7 +238,7 @@
               </svg>
             </div>
 
-            {{if talents.length}}
+            {{if talents.length && game !== 'gs'}}
             <div class="talents{{if talents.length > 3}} talents-2{{/if}}">
               {{each talents t}}
               <div class="talent">
