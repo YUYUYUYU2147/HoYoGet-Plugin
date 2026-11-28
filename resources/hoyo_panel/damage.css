@@ -473,4 +473,5 @@ h1 { margin: 8px 0 10px; color: #f9fcff; font-size: 42px; font-weight: 800; line
 .matrix td.lt { color: #f2ad97; }
 .matrix td.na { color: #6e7c8f; }
 
-.foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .08); color: #7f8c9e; font-size: 9px; }
+.foot { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; margin-top: 18px; padding-top: 12px; border-top: 1px solid rgba(255, 255, 255, .08); color: #7f8c9e; font-size: 9px; text-align: center; }
+.foot-note, .foot-copy { display: block; width: 100%; text-align: center; }

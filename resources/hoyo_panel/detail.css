@@ -159,6 +159,17 @@ body.elem-quantum { --elem-line: rgba(169, 155, 255, .95); --elem-glow: rgba(135
 body.elem-imaginary { --elem-line: rgba(255, 215, 106, .95); --elem-glow: rgba(255, 195, 60, .55); --elem-fill: rgba(255, 196, 62, .46); --elem-bg: rgba(54, 44, 12, .78); }
 body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180, 196, 214, .5); --elem-fill: rgba(170, 190, 212, .42); --elem-bg: rgba(30, 36, 46, .78); }
 
+/* 星铁命途主题色（官方命途色）：供技能/行迹图标圆盘与圆环着色 */
+body.path-destruction  { --sr-path: #f0665f; --sr-path-2: #b23a34; }
+body.path-hunt         { --sr-path: #7fd4ff; --sr-path-2: #2f7fb8; }
+body.path-erudition    { --sr-path: #ffd166; --sr-path-2: #b98d21; }
+body.path-harmony      { --sr-path: #9ee6a0; --sr-path-2: #3f9d63; }
+body.path-nihility     { --sr-path: #b79bff; --sr-path-2: #6a4fd0; }
+body.path-preservation { --sr-path: #ffce7a; --sr-path-2: #c58a2e; }
+body.path-abundance    { --sr-path: #8fe8c6; --sr-path-2: #2f9c86; }
+body.path-remembrance  { --sr-path: #c9b3ff; --sr-path-2: #7d5fd6; }
+body.path-elation      { --sr-path: #ffb0d4; --sr-path-2: #c64f92; }
+
 .cons-item.off {
   filter: grayscale(1) brightness(.8);
   opacity: .45;
@@ -258,6 +269,8 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
 .weapon {
   display: flex;
   flex-direction: column;
+  box-sizing: border-box;
+  min-width: 0;
   padding: 8px 9px 8px;
   border-radius: 11px;
   background: linear-gradient(180deg, rgba(24, 74, 112, .72), rgba(9, 28, 46, .9));
@@ -368,6 +381,9 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
   align-items: center;
   justify-content: center;
 }
+/* 圆环 + 外延彩光都来自「按角色元素预着色」的图片（talent-<元素>.webp 同类）。
+   图片 144×156、自带透明羽化外发光；铺在图标圆上且不裁剪，光就向外透出。
+   不区分普攻/战技/爆发，换角色元素才换图。图片相对本 CSS 定位。 */
 .ti-ring {
   position: relative;
   width: 100px;
@@ -376,13 +392,37 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
   display: flex;
   align-items: center;
   justify-content: center;
-  background: radial-gradient(circle at 50% 40%, rgba(8, 26, 44, .35), rgba(6, 18, 30, .82) 84%);
-  border: 2px solid var(--elem-line, rgba(140, 200, 240, .85));
-  box-shadow: 0 0 12px var(--elem-glow, rgba(90, 170, 230, .4)), inset 0 0 8px rgba(0, 0, 0, .45);
+  /* 背景图挂在略大于 100 的 ::before 上，父级不裁剪 → 外发光向外延伸 */
+  overflow: visible;
 }
+.ti-ring::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 124px;
+  height: 134px;
+  transform: translate(-50%, -50%);
+  background: center / contain no-repeat;
+  background-image: url(./elem_ring/pyro.png);
+  pointer-events: none;
+  z-index: 0;
+}
+body.elem-hydro .ti-ring::before { background-image: url(./elem_ring/hydro.png); }
+body.elem-pyro .ti-ring::before { background-image: url(./elem_ring/pyro.png); }
+body.elem-electro .ti-ring::before { background-image: url(./elem_ring/electro.png); }
+body.elem-cryo .ti-ring::before { background-image: url(./elem_ring/cryo.png); }
+body.elem-anemo .ti-ring::before { background-image: url(./elem_ring/anemo.png); }
+body.elem-geo .ti-ring::before { background-image: url(./elem_ring/geo.png); }
+body.elem-dendro .ti-ring::before { background-image: url(./elem_ring/dendro.png); }
+body.elem-quantum .ti-ring::before { background-image: url(./elem_ring/electro.png); }
+body.elem-imaginary .ti-ring::before { background-image: url(./elem_ring/geo.png); }
+body.elem-physical .ti-ring::before { background-image: url(./elem_ring/geo.png); }
 .ti-img {
-  width: 78%;
-  height: 78%;
+  position: relative;
+  z-index: 1;
+  width: 60%;
+  height: 60%;
   object-fit: contain;
   display: block;
   filter: drop-shadow(0 2px 4px rgba(0, 0, 0, .55));
@@ -420,7 +460,7 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
   filter: drop-shadow(0 1px 3px rgba(0, 0, 0, .5));
 }
 .ti-crown svg { width: 100%; height: 100%; }
-.talent-icon.is-max .ti-ring { border-color: #ffd75e; box-shadow: 0 0 12px rgba(255, 215, 94, .5), inset 0 0 8px rgba(0, 0, 0, .45); }
+/* 满级：圆环用元素色图片不变，靠金色皇冠 + 金色等级数字体现 */
 .talent-icon.is-max .ti-lv { color: #ffe9a6; border-color: #ffd75e; }
 
 .attr {
@@ -558,6 +598,184 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
   text-overflow: ellipsis;
 }
 .t-lv { font-size: 12px; font-weight: 900; color: #d9f2ff; }
+
+/* ───── 星铁 技能天赋 + 行迹 ─────
+ * 左栏 char-talents.left：技能图标行（命途决定 4–6 个）；
+ * 右栏 char-talents.char-trees：3 个行迹能力 + 一串属性小点（点亮亮、未点亮灰）。
+ * grid-area 与旧的 .talents 相同，替它占住 side 顶部那一行。 */
+.sr-talent {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  margin: 2px 0 4px;
+  box-sizing: border-box;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(6, 20, 34, .4);
+  border: 1px solid rgba(96, 176, 224, .16);
+  min-width: 0;
+}
+.char-talents.left {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.sr-talent .talent-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  width: 60px;
+  flex: none;
+  position: relative;
+}
+/* 技能圆：默认普通星铁 60×60；50% 圆角方形裁切，内铺元素环底图 */
+.sr-talent .talent-icon {
+  position: relative;
+  flex: none;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+/* 元素环：144×156 完整放入并按 contain 缩放居中，超出圆形部分被裁掉 */
+.sr-talent .talent-icon::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  background: center / contain no-repeat;
+  background-image: url(./elem_ring/pyro.png);
+  pointer-events: none;
+  z-index: 0;
+}
+body.elem-hydro .sr-talent .talent-icon::before { background-image: url(./elem_ring/hydro.png); }
+body.elem-pyro .sr-talent .talent-icon::before { background-image: url(./elem_ring/pyro.png); }
+body.elem-electro .sr-talent .talent-icon::before { background-image: url(./elem_ring/electro.png); }
+body.elem-cryo .sr-talent .talent-icon::before { background-image: url(./elem_ring/cryo.png); }
+body.elem-anemo .sr-talent .talent-icon::before { background-image: url(./elem_ring/anemo.png); }
+body.elem-geo .sr-talent .talent-icon::before { background-image: url(./elem_ring/geo.png); }
+body.elem-dendro .sr-talent .talent-icon::before { background-image: url(./elem_ring/dendro.png); }
+body.elem-quantum .sr-talent .talent-icon::before { background-image: url(./elem_ring/electro.png); }
+body.elem-imaginary .sr-talent .talent-icon::before { background-image: url(./elem_ring/geo.png); }
+body.elem-physical .sr-talent .talent-icon::before { background-image: url(./elem_ring/geo.png); }
+/* 图标占直径 46%，绝对居中 */
+.sr-talent .talent-icon .ti-img {
+  position: relative;
+  z-index: 1;
+  width: 46%;
+  height: 46%;
+  object-fit: contain;
+}
+/* 等级牌：18×16、圆角 4、底部居中 */
+.sr-talent .talent-icon strong {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  box-sizing: border-box;
+  width: 18px;
+  height: 16px;
+  line-height: 14px;
+  padding: 0;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 900;
+  text-align: center;
+  color: #dff2ff;
+  background: rgba(4, 14, 24, .9);
+  border: 1px solid rgba(140, 200, 240, .5);
+  font-variant-numeric: tabular-nums;
+  z-index: 3;
+}
+/* 类型标签：12px，贴圆圈上沿，绝对定位不占宽高 */
+.sr-talent .talent-item > span {
+  position: absolute;
+  left: 50%;
+  top: -16px;
+  transform: translateX(-50%);
+  font-size: 12px;
+  line-height: 1;
+  color: #9dc0d8;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* 有加成（等级>原始）：数字描边高亮 */
+.sr-talent .talent-icon.talent-plus strong { color: #9fe0c8; border-color: #9fe0c8; }
+/* 点满：金冠 + 金数字 */
+.sr-talent .talent-icon.talent-crown strong { color: #ffe9a6; border-color: #ffd75e; }
+.sr-talent .talent-icon.talent-crown::after {
+  content: "";
+  position: absolute;
+  top: -6px;
+  right: -4px;
+  width: 16px;
+  height: 16px;
+  background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='%23ffd75e'><path d='M3 7l4.5 4L12 5l4.5 6L21 7l-1.6 11H4.6L3 7z'/></svg>") center / contain no-repeat;
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, .5));
+  z-index: 3;
+}
+/* 记忆命途（遐蝶等，含忆灵技共 6 个）：技能圆 55×55 */
+.sr-talent.memosprite .talent-item { width: 55px; }
+.sr-talent.memosprite .talent-icon { width: 55px; height: 55px; }
+/* 右栏：行迹。一条竖线 + 能力图标 + 属性小点横排单行 */
+.char-talents.char-trees {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 auto;
+  padding-left: 10px;
+}
+.char-trees .tree-abilities,
+.char-trees .tree-dots {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.char-talents.char-trees::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 1px;
+  height: 30px;
+  transform: translateY(-50%);
+  background: rgba(120, 170, 210, .45);
+}
+/* 行迹能力圆（群排行/详情统一 56 基线，这里详情用 34 适配一行） */
+.sr-talent .char-trees .tree-ability { width: 28px !important; }
+.char-trees .tree-ability .talent-icon { width: 28px; height: 28px; }
+/* 属性小点：横排单行 */
+.char-trees .tree-dots { flex-wrap: nowrap; gap: 2px; }
+.char-trees .tree-item {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+.char-trees .tree-item .talent-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+}
+.char-trees .tree-item .talent-icon .ti-img { width: 46%; height: 46%; }
+/* 未点亮：灰度 + 降透明 */
+.char-trees .off { filter: grayscale(100%); opacity: .4; }
+
+/* 整块一行布局：左侧技能不换行，右侧属性点横排单行 */
+.sr-talent .char-talents.left { flex-wrap: nowrap; flex: 0 0 auto; align-items: center; }
+.sr-talent .char-trees .tree-item .talent-icon::before { inset: 0; }
+
 
 /* 圣遗物总评 */
 .overall {
@@ -1060,6 +1278,8 @@ body.elem-physical { --elem-line: rgba(207, 216, 227, .9); --elem-glow: rgba(180
 .ys-foot { font-size: 9px; color: #5f819b; letter-spacing: .3px; }
 
 /* ───── 圣遗物 / 遗器 ───── */
+/* 三列均分左栏宽度（620px），卡片随列宽自适应、高度随内容；不留右侧空白，
+   避免左栏右侧出现大片空档看起来像「左右栏间距过大」。 */
 .equip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1107,6 +1327,8 @@ body.game-sr .wq-passive {
 
 .art {
   position: relative;
+  box-sizing: border-box;
+  min-width: 0;
   padding: 8px 9px 7px;
   border-radius: 11px;
   background: linear-gradient(180deg, rgba(18, 56, 86, .9), rgba(7, 22, 36, .94));
@@ -1463,3 +1685,42 @@ body.elem-pyro{--elem-fill:rgba(255,118,76,.7)}body.elem-hydro{--elem-fill:rgba(
     radial-gradient(520px 300px at 6% 106%, rgba(48, 122, 202, .38), transparent 64%),
     linear-gradient(158deg, #1b4468 0%, #133252 48%, #0b2036 100%);
 }
+
+/* 行迹额外能力卡（星铁右栏底部，撑高与左栏对齐） */
+.sr-extra { flex: 1 1 auto; }
+.sr-extra .ak-rank {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.se-ability {
+  margin-top: 7px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.sea-ico {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: center / contain no-repeat url(./elem_ring/pyro.png);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+body.elem-hydro .sea-ico { background-image: url(./elem_ring/hydro.png); }
+body.elem-pyro .sea-ico { background-image: url(./elem_ring/pyro.png); }
+body.elem-electro .sea-ico { background-image: url(./elem_ring/electro.png); }
+body.elem-cryo .sea-ico { background-image: url(./elem_ring/cryo.png); }
+body.elem-anemo .sea-ico { background-image: url(./elem_ring/anemo.png); }
+body.elem-geo .sea-ico { background-image: url(./elem_ring/geo.png); }
+body.elem-dendro .sea-ico { background-image: url(./elem_ring/dendro.png); }
+body.elem-quantum .sea-ico { background-image: url(./elem_ring/electro.png); }
+body.elem-imaginary .sea-ico { background-image: url(./elem_ring/geo.png); }
+body.elem-physical .sea-ico { background-image: url(./elem_ring/geo.png); }
+.sea-ico img { width: 46%; height: 46%; object-fit: contain; }
+.sea-body { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.sea-name { font-size: 12px; font-weight: 900; color: #d9ecff; }
+.sea-desc { font-size: 11px; line-height: 1.42; color: #9fb8cc; }

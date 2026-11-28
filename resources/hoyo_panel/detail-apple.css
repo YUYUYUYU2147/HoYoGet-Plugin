@@ -650,16 +650,11 @@ body {
 .attr + .attr { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .1); }
 .a-weight { color: var(--ap-sub); }
 
-/* 普攻 / 战技 / 爆发圆形天赋图标：Apple 玻璃风格 */
-.ti-ring {
-  background: radial-gradient(circle at 50% 40%, rgba(60, 60, 66, .5), rgba(20, 20, 24, .9) 84%);
-  border-width: 2px;
-  box-shadow: 0 0 14px var(--elem-glow, rgba(255, 255, 255, .18)), inset 0 1px 0 rgba(255, 255, 255, .14);
-}
+/* 普攻 / 战技 / 爆发圆形天赋图标：圆环沿用按元素预着色的图片，
+   Apple 只调整等级数字和满级金冠，不覆盖元素底色。 */
 .ti-lv {
   background: rgba(0, 0, 0, .62);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
-.talent-icon.is-max .ti-ring { border-color: #ffd60a; box-shadow: 0 0 14px rgba(255, 214, 10, .5), inset 0 1px 0 rgba(255, 255, 255, .14); }
 .talent-icon.is-max .ti-lv { color: #ffe58a; border-color: #ffd60a; }

@@ -155,22 +155,24 @@ const MYS_REFRESH_REG = /^([#*])?\s*(?:米哈游\s*)?(?:(原神|星铁|崩铁|gs
 const BARE_OVERVIEW_REG = /^#?\s*(?:角色面板|面板角色|面板)(列表)?\s*(\d{9})?$/i
 /* % / ％ 与绝区零游戏名不是原神/星铁角色名；这里必须排除，否则 %更新面板、
    绝区零更新面板 会先命中这条规则，panel() 再静默返回，导致绝区零面板更新没反应。 */
-const BARE_CHAR_REG = /^(?![%％]|#?\s*(?:绝区零|绝区|zzz))#?\s*(?:面板|角色面板)?\s*([^\s#*%％]+?)\s*(?:面板|面版)\s*(\d{9})?$/i
+const BARE_CHAR_REG = /^(?![%％]|#?\s*(?:绝区零|绝区|zzz))[#＃*＊]?\s*(?:面板|角色面板)?\s*([^\s#＃*＊%％]+?)\s*(?:面板|面版)\s*(\d{9})?$/i
 /* 这些前缀不是角色名，直接放行给 miao */
 const BARE_DENY = /^(米哈游|米游社|喵喵|我的|更新|刷新|删除|加载|重载|全部|上传|添加|获取|查看)/
 const BARE_GAME = /^(星铁|崩铁|sr|原神|gs)\s*/i
 
 /** 裸面板指令 → 规范化成 #米哈游xx面板 形式；不是角色面板就返回空串 */
 async function normalizeBarePanel(msg) {
-  const text = String(msg || '').trim()
-  const overview = text.match(BARE_OVERVIEW_REG)
+  const raw = String(msg || '').trim()
+  const overview = raw.replace(/^[#＃*＊]\s*/, '').match(BARE_OVERVIEW_REG)
   if (overview) return `#米哈游原神面板${overview[2] ? ' ' + overview[2] : ''}`
-  const m = text.match(BARE_CHAR_REG)
+  const m = raw.match(BARE_CHAR_REG)
   if (!m) return ''
   let name = String(m[1] || '').trim()
   const uid = m[2] || ''
   if (!name || BARE_DENY.test(name)) return ''
-  let game = ''
+  /* 前缀决定游戏：# => 原神、* => 星铁（JiuLi 的通用分流约定），显式游戏名优先 */
+  const prefixGame = /^[*＊]/.test(raw) ? 'sr' : (/^[#＃]/.test(raw) ? 'gs' : '')
+  let game = prefixGame
   const g = name.match(BARE_GAME)
   if (g) {
     game = ['星铁', '崩铁', 'sr'].includes(g[1].toLowerCase()) ? 'sr' : (['绝区零', '绝区', '绝', 'zzz'].includes(g[1].toLowerCase()) ? 'zzz' : 'gs')
@@ -806,6 +808,103 @@ function detailTalents(profile, game, imgs = {}) {
   return out
 }
 
+/* ───────────── 星铁：技能天赋 + 行迹（记忆/欢愉/常规命途） ─────────────
+ *
+ * 参考星铁面板的排布：
+ *   · 左栏 char-talents.left：技能图标行。图标集按命途决定——
+ *       记忆（有 me/mt）：a,e,t,q,me,mt 共 6 个
+ *       欢愉（有 xe）：a,e,t,q,xe 共 5 个
+ *       其它：a,e,t,q 共 4 个
+ *   · 右栏 char-talents.char-trees：3 个行迹能力图标（tree1/2/3）+ 一串属性小点，
+ *       点亮的正常显示、未点亮灰显。
+ *
+ * 数据来源：
+ *   profile.talent = { a:{level,original}, e, q, t, me, mt, ... }（已含命座加成）
+ *   char.detail.treeData = 行迹树，type==='skill' 的三条即三大行迹能力
+ *   char.detail.tree = { <id>:{key,value} } 属性小点
+ *   profile.trees = 已点亮的行迹 id（与 char.detail.tree 的 key 对齐）
+ */
+const SR_TALENT_LABEL = {
+  a: '普攻', e: '战技', t: '天赋', q: '终结技',
+  me: '忆灵技', mt: '忆灵天赋', xe: '欢愉技',
+}
+/* 属性小点 key → meta-sr/public/icons 里的图标文件名（attr- 优先，元素用的 tree-） */
+const SR_TREE_ICON = {
+  hp: 'attr-hp', atk: 'attr-atk', def: 'attr-def',
+  cpct: 'attr-cpct', cdmg: 'attr-cdmg',
+  speed: 'attr-speed', stance: 'attr-stance',
+  effPct: 'attr-effPct', effDef: 'attr-effDef', heal: 'attr-heal',
+  recharge: 'attr-recharge',
+  fire: 'attr-fire', ice: 'attr-ice', elec: 'attr-elec',
+  imaginary: 'attr-imaginary', phy: 'attr-phy',
+  quantum: 'tree-quantum', wind: 'tree-wind',
+}
+
+function buildSrTalent(profile, char, imgs = {}) {
+  if (!char || (char.game && char.game !== 'sr')) return null
+  const detail = char?.detail || {}
+  const t = profile?.talent || {}
+  const litTrees = new Set((profile?.trees || []).map(String))
+
+  /* 左栏：按命途决定技能集合 */
+  let keys = ['a', 'e', 't', 'q']
+  if (t.me || t.mt || imgs.me || imgs.mt) keys = ['a', 'e', 't', 'q', 'me', 'mt']
+  else if (t.xe || imgs.xe) keys = ['a', 'e', 't', 'q', 'xe']
+
+  const talent = keys.map(key => {
+    const item = t[key]
+    const level = Number(item?.level ?? item?.original ?? item) || 0
+    const original = Number(item?.original ?? item?.level ?? item) || 0
+    if (level <= 0) return null
+    /* 普攻基础满级 6，其余 10；显示等级含命座加成，可到 10/12/15 */
+    const max = key === 'a' ? 6 : 10
+    return {
+      key,
+      label: SR_TALENT_LABEL[key] || key,
+      level,
+      original,
+      plus: level > original,
+      crown: original >= max,
+      icon: stripSlash(imgs?.[key] || ''),
+    }
+  }).filter(Boolean)
+
+  /* 右栏：3 个行迹能力（treeData 中 type==='skill'，按 idx 排序），
+     图标用 imgs.tree1/2/3。这三个是角色的固定额外能力（突破即全开），
+     不属于 profile.trees 里的可选小点，故视为恒点亮。 */
+  const td = detail.treeData || {}
+  const abilityIds = Object.values(td)
+    .filter(v => v && v.type === 'skill')
+    .sort((a, b) => (Number(a.idx) || 0) - (Number(b.idx) || 0))
+  const abilities = abilityIds.slice(0, 3).map((v, i) => ({
+    icon: stripSlash(imgs?.[`tree${i + 1}`] || ''),
+    name: v.name || '',
+    desc: String(v.desc || '').replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(),
+    lit: true,
+  }))
+
+  /* 属性小点：按 char.detail.tree 的 id 顺序（数字升序），每个槽给图标和点亮状态。
+     真实属性 key 决定图标；未点亮由模板 .off 灰显。
+     竖向分组：每组一列（.tree-item 竖排、图标重叠叠放），按 3/3/4 分列，最多 3 列，
+     避免一排拉太长挤出行迹区。 */
+  const treeMap = detail.tree || {}
+  const minorKeys = Object.keys(treeMap).sort((a, b) => Number(a) - Number(b))
+  const slots = minorKeys.map(id => {
+    const key = String(treeMap[id]?.key || '')
+    const iconName = SR_TREE_ICON[key] || ''
+    return {
+      key,
+      icon: iconName ? `meta-sr/public/icons/${iconName}.webp` : '',
+      lit: litTrees.has(String(id)),
+    }
+  })
+  const perCol = Math.ceil(slots.length / 3) || 1
+  const treeColumns = []
+  for (let i = 0; i < slots.length; i += perCol) treeColumns.push(slots.slice(i, i + perCol))
+
+  return { talent, abilities, treeSlots: slots, treeColumns }
+}
+
 /**
  * 圣遗物总评：总分取 miao 的 `artis._mark`。
  * 词条统计按「词条数 × 角色权重」折算，权重来自 `getArtisMark(true).charWeight`
@@ -1057,6 +1156,7 @@ function flattenCharDetail(profile, Character, game, meta = {}) {
     elem: char?.elem || '',
     elemKey: elemKeyOf(char?.elem),
     elemName: (game === 'sr' ? (char?.damageType || '') : '') || '',
+    pathKey: game === 'sr' ? srPathKeyOf(char?.weapon) : '',
     level: Number(profile?.level) || 0,
     cons: Number(profile?.cons) || 0,
     face: stripSlash(imgs.qFace || imgs.face || ''),
@@ -1083,6 +1183,7 @@ function flattenCharDetail(profile, Character, game, meta = {}) {
     sets: setSummary(equip),
     setEffects: setEffects(equip, game),
     talents: detailTalents(profile, game, imgs),
+    srTalent: game === 'sr' ? buildSrTalent(profile, char, imgs) : null,
     artisOverall: buildArtisOverall(equip, score, artis.markClass || profile?.artis?.markClass || '', {
       classTitle: artis.classTitle || '',
     }),
@@ -1397,6 +1498,13 @@ const ELEM_KEY_ALIAS = {
   量子: 'quantum', 虚数: 'imaginary', 物理: 'physical',
 }
 const elemKeyOf = (elem) => ELEM_KEY_ALIAS[String(elem || '').trim().toLowerCase()] || ''
+/* 星铁命途键：char.weapon 是中文命途名，映射成 body 上的 `path-<key>` 类，
+   决定技能/行迹图标与圆环的主题色（官方命途色）。 */
+const SR_PATH_KEY_ALIAS = {
+  毁灭: 'destruction', 巡猎: 'hunt', 智识: 'erudition', 同谐: 'harmony', 虚无: 'nihility',
+  存护: 'preservation', 丰饶: 'abundance', 记忆: 'remembrance', 欢愉: 'elation',
+}
+const srPathKeyOf = (weapon) => SR_PATH_KEY_ALIAS[String(weapon || '').trim()] || ''
 /** 元素图标：原神用 gs_role/imgs/elem，星铁用 meta-sr/public/icons（含历史 typo 文件名） */
 function elementIconPath(game, key) {
   if (!key) return ''
@@ -1547,8 +1655,8 @@ async function akashaForChar(charId, uid, charName = '') {
           calculationId: fit.calculationId,
           variant: String(fit.short || '').toLowerCase() || fit.calculationId,
           result: Number(fit.result),
-          above: 6,
-          below: 50,
+          above: 4,
+          below: 10,
         })
         if (near.length) {
           rows = near.map(e => mapRow(e, e?.index))
@@ -1641,7 +1749,7 @@ async function akashaForChar(charId, uid, charName = '') {
 }
 
 /* 供自测脚本调用（不改运行行为） */
-export const __test = { cnDmgEntry, cleanDmgName, talentCn, miaoDmgTable, commaNum, akashaCategories, akashaForChar, buildTeam }
+export const __test = { cnDmgEntry, cleanDmgName, talentCn, miaoDmgTable, commaNum, akashaCategories, akashaForChar, buildTeam, buildSrTalent }
 
 function decodeRel(p) {
   try { return decodeURIComponent(String(p || '')) } catch { return String(p || '') }
@@ -2268,22 +2376,31 @@ async resolveArtRole(raw) {
       const ids = Object.keys(player._avatars || {})
       let hit = null
       let hitId = ''
-      for (const id of ids) {
-        try {
-          const av = player.getAvatar(id)
-          const name = String(av?.char?.name || '')
-          const abbr = String(av?.char?.abbr || '')
-          if (!name) continue
-          const exact = name === charName || abbr === charName
-          const fuzzy = name.includes(charName) || (abbr && (abbr.includes(charName) || charName.includes(abbr)))
-          if (!exact && !fuzzy) continue
-          // 同角色可能有多份残缺记录，优先带面板的
-          if (!hit || (!hit.isProfile && av.isProfile)) { hit = av; hitId = id }
-          if (exact && av.isProfile) break
-        } catch (_) {
-          /* 单条坏数据跳过 */
+      /* 分两轮：先精确名/缩写完全相等，再模糊。避免「大黑塔」里的「黑塔」
+         被 charName.includes(abbr) 误命中，导致大黑塔面板渲染成黑塔。 */
+      const collect = exactOnly => {
+        let found = false
+        for (const id of ids) {
+          try {
+            const av = player.getAvatar(id)
+            const name = String(av?.char?.name || '')
+            const abbr = String(av?.char?.abbr || '')
+            if (!name) continue
+            const exact = name === charName || (abbr && abbr === charName)
+            const fuzzy = name.includes(charName) || (abbr && (abbr.includes(charName) || charName.includes(abbr)))
+            if (exactOnly ? !exact : (exact || !fuzzy)) continue
+            found = true
+            // 同角色可能有多份残缺记录，优先带面板的
+            if (!hit || (!hit.isProfile && av.isProfile)) { hit = av; hitId = id }
+            if (exact && av.isProfile) return true
+          } catch (_) {
+            /* 单条坏数据跳过 */
+          }
         }
+        return found
       }
+      /* 命中过精确名就不再走模糊，避免「大黑塔」被「黑塔」抢走 */
+      if (!collect(true)) collect(false)
 
       if (!hit) {
         return e.reply(`UID ${uid} 的角色柜里没有找到「${charName}」。\n可以发送「#米哈游${conf.cn}面板」查看已展示的角色。`)
