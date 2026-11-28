@@ -5,7 +5,7 @@
     <link rel="stylesheet" type="text/css" href="{{ppath}}hoyo_panel/detail.css" />
     {{if appleStyle}}<link rel="stylesheet" type="text/css" href="{{ppath}}hoyo_panel/detail-apple.css" />{{/if}}
   </head>
-  <body class="game-{{game}}{{if elemKey}} elem-{{elemKey}}{{/if}}" {{sys.scale}}>
+  <body class="game-{{game}}{{if elemKey}} elem-{{elemKey}}{{/if}}{{if pathKey}} path-{{pathKey}}{{/if}}" {{sys.scale}}>
     <div class="card">
       {{if randomBg}}
       <img class="bg-layer bg-random" src="{{randomBg}}" onerror="this.style.display='none'">
@@ -96,6 +96,44 @@
             </div>
           </div>
 
+
+            {{if game === 'sr' && srTalent}}
+            <div class="sr-talent{{if srTalent.talent.length > 4}} memosprite{{/if}}">
+              <div class="char-talents left">
+                {{each srTalent.talent t}}
+                <div class="talent-item">
+                  <div class="talent-icon{{if t.plus}} talent-plus{{/if}}{{if t.crown}} talent-crown{{/if}}" title="{{t.label}}">
+                    <img class="ti-img" src="{{_miao_path}}{{t.icon}}" onerror="this.style.display='none'">
+                    <strong>{{t.level}}</strong>
+                  </div>
+                  <span>{{t.label}}</span>
+                </div>
+                {{/each}}
+              </div>
+              <div class="char-talents char-trees">
+                <div class="tree-abilities">
+                  {{each srTalent.abilities a}}
+                  <div class="talent-item tree-ability{{if !a.lit}} off{{/if}}" title="{{a.name}}">
+                    <div class="talent-icon">
+                      <img class="ti-img" src="{{_miao_path}}{{a.icon}}" onerror="this.style.display='none'">
+                    </div>
+                  </div>
+                  {{/each}}
+                </div>
+                <div class="tree-dots">
+                  {{each srTalent.treeColumns col}}
+                  <div class="tree-item">
+                    {{each col s}}
+                    <div class="talent-icon{{if !s.lit}} off{{/if}}">
+                      {{if s.icon}}<img class="ti-img" src="{{_miao_path}}{{s.icon}}" onerror="this.style.display='none'">{{/if}}
+                    </div>
+                    {{/each}}
+                  </div>
+                  {{/each}}
+                </div>
+              </div>
+            </div>
+            {{/if}}
           <div class="equip">
             {{if weapon}}
             <div class="weapon">
@@ -237,20 +275,6 @@
                 {{/each}}
               </svg>
             </div>
-
-            {{if talents.length && game !== 'gs'}}
-            <div class="talents{{if talents.length > 3}} talents-2{{/if}}">
-              {{each talents t}}
-              <div class="talent">
-                {{if t.icon}}
-                <img class="t-icon" src="{{_miao_path}}{{t.icon}}" onerror="this.style.display='none'">
-                {{/if}}
-                <span class="t-name">{{t.label}}</span>
-                <span class="t-lv">{{t.level}}</span>
-              </div>
-              {{/each}}
-            </div>
-            {{/if}}
 
             {{if artisOverall}}
             <div class="overall">
@@ -415,6 +439,23 @@
                 <span class="ak-of">/ {{rankLimit}}</span>
               </div>
               <div class="ak-beat">{{groupRank.type === 'dmg' ? '期望伤害' : '圣遗物评分'}}排名</div>
+            </div>
+          </div>
+          {{/if}}
+
+          {{if game === 'sr' && srTalent && srTalent.abilities.length}}
+          <div class="akasha sr-extra">
+            <div class="ak-rank">
+              <div class="ak-title">行迹 · 额外能力</div>
+              {{each srTalent.abilities a}}
+              <div class="se-ability">
+                <span class="sea-ico"><img src="{{_miao_path}}{{a.icon}}" onerror="this.style.display='none'"></span>
+                <span class="sea-body">
+                  <span class="sea-name">{{a.name}}</span>
+                  <span class="sea-desc">{{a.desc}}</span>
+                </span>
+              </div>
+              {{/each}}
             </div>
           </div>
           {{/if}}

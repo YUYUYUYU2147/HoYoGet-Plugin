@@ -1511,10 +1511,6 @@ async function loadCustomPortrait(names) {
     const uri = online ? fileDataUri(online) : ''
     if (uri) return uri
   }
-  for (const nm of variants) {
-    const url = zzzPortraitUrl(nm)
-    if (url) return url
-  }
   return ''
 }
 
@@ -1585,13 +1581,14 @@ function getZzzFullBody(avatar) {
   const sprite = getZzzSprite(avatar)
   if (!sprite) return null
   const local = `./plugins/ZZZ-Plugin/resources/images/nanoka/role/IconRole${sprite}_01.webp`
-  const primary = fs.existsSync(local)
-    ? localImageDataUri(local)
-    : `http://lulush.microgg.cn/ZZZeroUID/resource/role/IconRole${sprite}.png`
+  const nanoka = `https://static.nanoka.cc/assets/zzz/IconRole${sprite}_01.webp`
+  const lulu = `http://lulush.microgg.cn/ZZZeroUID/resource/role/IconRole${sprite}.png`
+  /* 本地 ZZZ-Plugin 有图直接内联；否则 lulu 镜像的 IconRole 是竖长全身图，先用它；
+     nanoka 作 fallback（部分角色 nanoka 缺图会 404）。 */
+  const primary = fs.existsSync(local) ? localImageDataUri(local) : lulu
   return {
     primary,
-    // Lulu 镜像偶尔不可达时回落到 nanoka；再不行由 <img onerror> 回落到接口图
-    fallback: `https://static.nanoka.cc/assets/zzz/IconRole${sprite}_01.webp`,
+    fallback: nanoka,
   }
 }
 
@@ -2099,10 +2096,13 @@ async function normalizeDetail(a, uid) {
   const apiPortrait = a?.role_vertical_painting_url || a?.role_square_url || ''
   const fullBody = getZzzFullBody(a)
   const customPortrait = await loadCustomPortrait([a?.name_mi18n, a?.full_name_mi18n])
+  /* portraits.json 的 zzz 兜底多为 300×300 方图（头像），只能垫在最后，
+     不能盖过官方全身立绘，否则面板左侧就变成大头照。 */
+  const portraitFallback = zzzPortraitUrl(a?.name_mi18n) || zzzPortraitUrl(a?.full_name_mi18n) || ''
   const charData = {
     uid: uid || a?.id || '',
-    // 优先自定义面板（咕咕牛 / 本插件），没有再回落官方全身图
-    role_icon: String(customPortrait || fullBody?.primary || apiPortrait || ""),
+    // 自定义面板（本地/在线图库） > 官方全身立绘 > 日历兜底图 > 接口竖图/方图
+    role_icon: String(customPortrait || fullBody?.primary || portraitFallback || apiPortrait || ""),
     role_fallback: fullBody?.fallback || apiPortrait,
     skills,
     rarity,
