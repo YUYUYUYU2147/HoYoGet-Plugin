@@ -32,7 +32,7 @@
                 <span class="b-name">{{b.boss}}</span>
               </div>
               <div class="b-meta">
-                <span class="b-no">{{b.no}}</span>
+                {{if b.no}}<span class="b-no">{{b.no}}</span>{{/if}}
                 <span class="b-hp">HP {{b.hpText}}</span>
                 {{if b.attr || b.dmg}}<span class="b-attrs">{{if b.attr}}<span class="attr attr-{{b.attrClass}}" title="{{b.attr}}">{{each b.attrIcons icon}}<img class="attr-icon" src="{{ppath}}wiki/imgs/{{icon}}" alt="" />{{/each}}{{b.attr}}</span>{{/if}}{{if b.dmg}}<span class="attr dmg" title="{{b.dmg}}">{{each b.dmgIcons icon}}<img class="attr-icon" src="{{ppath}}wiki/imgs/{{icon}}" alt="" />{{/each}}{{b.dmg}}</span>{{/if}}</span>{{/if}}
               </div>

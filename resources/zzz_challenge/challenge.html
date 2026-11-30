@@ -73,6 +73,17 @@
         {{/if}}
       </div>
 
+      {{if layer.buffer && layer.name !== 'fitfh'}}
+      <div class="layer-buff">
+        <div class="buff-title">
+          <span class="buff-label">防线效果</span>
+          <span class="buff-name">{{layer.buffer.title}}</span>
+        </div>
+        {{if layer.buffer.text}}<div class="buff-desc">{{@ layer.buffer.text}}</div>{{/if}}
+        {{if layer.time_fmt}}<div class="layer-buff-time">通关时间：{{layer.time_fmt}}</div>{{/if}}
+      </div>
+      {{/if}}
+
       <div class="layer-challenge-list">
       {{each layer.data.layer_challenge_info_list item idx}}
       <div class="challenge-card">
@@ -138,9 +149,6 @@
               <span class="team-label">TEAM {{idx + 1}}</span>
             </div>
             {{if item.rating}}<img class="item-grade" src="{{ppath}}zzz_challenge/img/{{item.rating}}.png" />{{/if}}
-            {{if layer.name === 'fourth' && item.challenge_time_fmt}}
-            <span class="card-head-time">{{item.challenge_time_fmt}}</span>
-            {{/if}}
           </div>
           {{if layer.name === 'fitfh' && item.score}}
           <div class="challenge-score">
