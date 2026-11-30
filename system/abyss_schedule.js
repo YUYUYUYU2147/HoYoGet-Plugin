@@ -30,12 +30,21 @@ export const BUFF_TEXT = {
   '物': '敌人受到的物理伤害增加50%，雷电元素伤害减少50%',
   '克制': '属性克制关系提升20%',
   '影舞': '每有1个【星影偕行】特性角色，全队全伤害+15%（上限30%）；【命运之轮】激活时全队全伤害+40%',
-  '流变': '每有1个【天渊易位】特性角色，全队全伤害+10%；【升变之理】激活时全队全伤害+40%',
+  '流变': '每有1个【天渊威仪】特性角色，全队全伤害+10%；【升变之理】激活时全队全伤害+40%',
   '远程': '敌人受到的远程攻击伤害增加50%，近战攻击伤害减少50%',
   '血棘': '敌人在流血状态时受到伤害提高40%，流血伤害提高45%',
   '虚数': '虚数属性角色造成的伤害提高20%',
   '点燃': '敌人在点燃状态时受到伤害提高40%，点燃伤害提高45%',
   '统御': '召唤物伤害提高30%；场上存在自身召唤物时，角色伤害提高20%',
+  /* 9.2 版本新增/改名的深渊环境 */
+  '坚阵': '敌人受到的物理和元素伤害提高45%；获得护盾保护，护盾被击破期间敌人受到伤害提高40%',
+  '影星': '每有1个「星影」特性角色全队全伤害+15%（上限30%）；「命定之轮」激活时全队全伤害+40%',
+  '星冥': '每有1个「万有之星」特性角色全队全伤害+15%（上限30%）；「无存之仪」激活时全队全伤害+40%',
+  '炽星': '星之环系统激活时全队全伤害+30%；「星环爆发」期间全队全伤害额外+20%',
+  '雷电': '敌人受到的雷电元素伤害增加50%，物理伤害减少50%',
+  '触电': '敌人在麻痹状态及麻痹结束后4秒内受到的伤害提高40%',
+  '火焰': '敌人受到的火焰元素伤害增加50%，冰冻元素伤害减少50%',
+  '极源': '每有1个「星图相生」特性角色全队全伤害+10%；「天衍之杯」激活时全队全伤害+40%',
 };
 
 // 效果简写 → 环境圆点样式类
@@ -43,6 +52,9 @@ export const ENV_CLASS = {
   '火': 'fire', '冰': 'ice', '雷': 'thunder', '物': 'phys', '克制': 'counter',
   '影舞': 'shadow', '流变': 'flow', '远程': 'ranged', '血棘': 'blood',
   '虚数': 'imaginary', '点燃': 'ignite', '统御': 'summon',
+  /* 9.2 环境：颜色类复用既有圆点样式 */
+  '坚阵': 'phys', '影星': 'shadow', '星冥': 'blood', '炽星': 'imaginary',
+  '雷电': 'thunder', '触电': 'thunder', '火焰': 'fire', '极源': 'flow',
 };
 
 // 名称别名（数据里的写法 → 图标库写法）
@@ -59,6 +71,13 @@ const ICON_ALIAS = {
   '至阳之兽-祸斗': '祸斗',
   '死兆之兽': '殉死之兽',
   '黑之熊死': '黑之熊死',
+  // 9.2 排期里与图鉴写法不一致的写法
+  '姿婆 阿湿波': '阿湿波',
+  '姿-「轮转无我」': '娑-「轮转无我」',
+  '「深忆」奔狼的领主': '奔狼的领主',
+  '密猎士-月魂': '苍骑士·月魂',
+  '呱姆魔术师': '吼姆魔术师',
+  '「深忆」MHT-3B 天堂使者': 'MHT-3B 天堂使者',
 };
 
 // 判断日期区间是否包含今天。
@@ -80,6 +99,9 @@ export function isCurrentRange(dateStr, now = new Date()) {
 }
 
 let _icons = null;
+let _iconsNorm = null;
+/** 规范化名字：去空格、中点、连字符、各种括号，用于宽松匹配 */
+const normBossName = s => String(s || '').replace(/[\s·・\-—–_「」『』【】（）()]/g, '');
 function loadIcons() {
   if (_icons) return _icons;
   const map = {};
@@ -92,6 +114,13 @@ function loadIcons() {
     for (const v of Object.values(b)) if (v?.name && !map[v.name]) map[v.name] = v.avatar || v.raw || '';
   } catch {}
   _icons = map;
+  // 规范化索引：同名冲突时保留先出现的（图鉴源优先）
+  const norm = {};
+  for (const [k, v] of Object.entries(map)) {
+    const nk = normBossName(k);
+    if (nk && !norm[nk]) norm[nk] = v;
+  }
+  _iconsNorm = norm;
   return map;
 }
 
@@ -101,6 +130,12 @@ function iconOf(name) {
   const n = ICON_ALIAS[name] || name;
   if (map[n]) return map[n];
   if (map[name]) return map[name];
+  // 规范化匹配：忽略空格/中点/连字符/括号差异（如「凯文 · 卡斯兰娜」↔「凯文·卡斯兰娜」）
+  const nn = normBossName(n);
+  if (nn && _iconsNorm[nn]) return _iconsNorm[nn];
+  // 剥掉「深忆」「仿品-」等前缀后再规范化匹配
+  const stripped = normBossName(String(n).replace(/^「?深忆」?/, '').replace(/^仿品-/, ''));
+  if (stripped && _iconsNorm[stripped]) return _iconsNorm[stripped];
   // 模糊：图鉴名包含该名或去掉后缀的关键前缀
   const key = String(name).replace(/·.*/, '').replace(/（.*/, '').replace(/\(.*/, '');
   for (const [kn, ku] of Object.entries(map)) {

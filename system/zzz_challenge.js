@@ -205,10 +205,10 @@ const LAYER_KEYS = [
   ['first', '一'], ['second', '二'], ['third', '三'], ['fourth', '四'], ['fitfh', '五'],
 ]
 
-/** 式舆里每层的评级图片名：S→s.png / A→a.png / B→b.png */
+/** 式舆里每层的评级图片名：S→s.png / A→a.png / B→b.png；空/未知不显示评级 */
 const ratingPic = r => {
-  const k = String(r || '').toUpperCase()
-  return k === 'S' ? 's' : k === 'A' ? 'a' : 'b'
+  const k = String(r || '').toUpperCase().replace(/\+/g, '')
+  return k === 'S' ? 's' : k === 'A' ? 'a' : k === 'B' ? 'b' : ''
 }
 
 /**
@@ -230,7 +230,7 @@ export async function normalizeShiyu(raw = {}, meta = {}) {
     if (!d || !Array.isArray(d.layer_challenge_info_list)) continue
     const lineBosses = nanokaByLine?.[CN_NUM[zh]] || null
     const items = d.layer_challenge_info_list.map((item, roomIdx) => {
-      const rating = String(item?.rating || '').toUpperCase()
+      const rating = String(item?.rating || '').toUpperCase().replace(/\+/g, '')
       if (grade[rating] !== undefined) grade[rating]++
       const boss = pickBoss(item)
       // 同防线内按房间顺序对位；nanoka 缺数据时留空
@@ -243,7 +243,7 @@ export async function normalizeShiyu(raw = {}, meta = {}) {
         // 模板用 item.rating 显示；真实评级放到 challenge_time 旁边不现实，这里保持图片即可
         challenge_time_fmt: item?.challenge_time ? formatSeconds(item.challenge_time) : '',
         avatars: normalizeAvatars(item?.avatars || item?.avatar_list),
-        buffer: item?.buffer?.text ? { text: stripTags(item.buffer.text) } : null,
+        buffer: item?.buffer?.text ? { title: String(item.buffer.title || ''), text: stripTags(item.buffer.text) } : null,
         /* 立绘直接用接口的 monster_pic（米游社 CDN 完整 URL）；
            不要写成 boss?.pic || ''，取不到 boss 时会把原字段清空，导致没图 */
         monster_pic: boss?.pic || item?.monster_pic || '',
@@ -262,6 +262,9 @@ export async function normalizeShiyu(raw = {}, meta = {}) {
       name: key,
       zh,
       boss_hp_text: formatHpValue(bossHp),
+      /* 整层级的防线效果/通关时间：第四防线这类不逐队挂 buffer，增益挂在这层上 */
+      buffer: d?.buffer?.text ? { title: String(d.buffer.title || ''), text: stripTags(d.buffer.text) } : null,
+      time_fmt: d.challenge_time ? fmtDateTime(d.challenge_time) : '',
       data: {
         ...d,
         layer_challenge_info_list: items,

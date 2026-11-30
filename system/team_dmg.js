@@ -327,6 +327,11 @@ export function buildGsView(result, avatars = {}, opts = {}) {
     const av = avatars[name]
     const extra = avatarExtras(av, "gs")
     const [cr, cd] = String(role?.crit || "").split("/")
+    /* 接口的 crit 可能自带 %（如 "96.5%"），统一去掉再补，避免出现 "96.5%%" */
+    const pctText = (v) => {
+      const s = String(v ?? "").trim().replace(/%/g, "")
+      return s ? `${s}%` : ""
+    }
     const rechRaw = rechargeList.find((r) => String(r?.recharge || "").startsWith(name))
     const rech = rechRaw ? parseRecharge(rechRaw?.recharge) : null
     const rate = rechRaw ? String(rechRaw?.rate || "") : ""
@@ -344,8 +349,8 @@ export function buildGsView(result, avatars = {}, opts = {}) {
       weaponStar: extra.weaponStar,
       weaponLevel: extra.weaponLevel,
       ability: String(role?.ability || "").replace(/-/g, " / "),
-      crit: cr ? `${String(cr).trim()}%` : "",
-      critDmg: cd ? `${String(cd).trim()}%` : "",
+      crit: pctText(cr),
+      critDmg: pctText(cd),
       hpText: fmtInt(extra.hp),
       keyLabel: String(role?.key_ability || ""),
       keyValue: fmtKeyValue(role?.key_value),

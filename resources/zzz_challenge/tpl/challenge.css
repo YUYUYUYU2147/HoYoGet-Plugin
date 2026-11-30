@@ -508,6 +508,23 @@ body {
     color: rgba(255, 255, 255, .85);
 }
 
+/* 整层级的防线效果（第四防线这类不逐队挂增益） */
+.layer-buff {
+    margin: 0 16px 10px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(255, 255, 255, .04);
+    border: 1px solid rgba(255, 255, 255, .08);
+    font-size: 12px;
+    color: rgba(255, 255, 255, .85);
+}
+
+.layer-buff-time {
+    margin-top: 8px;
+    font-size: 11px;
+    color: rgba(255, 255, 255, .6);
+}
+
 .buff-title {
     display: flex;
     align-items: center;
