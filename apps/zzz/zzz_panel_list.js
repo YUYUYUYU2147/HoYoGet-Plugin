@@ -12,6 +12,8 @@ import { zzzPanelExtras } from '../../system/zzz_panel.js'
 import { fillBaseAdd } from '../../system/zzz_attr_base.js'
 import { getPanelBg, resolvePanelBg, rememberPanelBg2Msg, savePanelBg, lookupPanelBg, listPanelBg } from '../../system/zzz_panel_bg.js'
 import { zzzpScoreWeight, zzzpSubStatIds, zzzpWarmup } from '../../system/zzz_score_zzzp.js'
+import { anomalyMultiplier, calcAnomalyDamage, calcSheerDamage, findAnomalyData } from '../../system/zzz_damage_math.js'
+import { calcWanzhouDamage } from '../../system/zzz_wanzhou_damage.js'
 zzzpWarmup()
 
 /**
@@ -32,6 +34,18 @@ zzzpWarmup()
  */
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const ANOMALY_DATA_FILE = path.join(PLUGIN_ROOT, 'resources', 'zzz', 'map', 'AnomalyData.json')
+let anomalyDataCache = null
+let anomalyDataMtime = 0
+function getAnomalyDataTable() {
+  let mtime = 0
+  try { mtime = fs.statSync(ANOMALY_DATA_FILE).mtimeMs } catch { /* optional static data */ }
+  if (anomalyDataCache && anomalyDataMtime === mtime) return anomalyDataCache
+  try { anomalyDataCache = JSON.parse(fs.readFileSync(ANOMALY_DATA_FILE, 'utf8')) || [] }
+  catch { anomalyDataCache = [] }
+  anomalyDataMtime = mtime
+  return anomalyDataCache
+}
 const ZZZ_ROOT = path.join(process.cwd(), 'plugins', 'ZZZ-Plugin')
 const OUT_DIR = path.join(PLUGIN_ROOT, 'data', 'zzz_panel')
 const RECORDS_DIR = path.join(OUT_DIR, 'records')
@@ -91,6 +105,9 @@ const ZPROP = {
   9: { k: 'penratio', c: 'penratio' }, 23103: { k: 'penratio', c: 'penratio' },
   11: { k: 'sprecover', c: 'sprecover' }, 30502: { k: 'sprecover', c: 'sprecover' },
   232: { k: 'penvalue', c: 'penvalue' }, 23203: { k: 'penvalue', c: 'penvalue' },
+  19: { k: 'sheerforce', c: 'penvalue' },
+  28: { k: 'sharpdmg', c: 'sharpdmg' },
+  25: { k: 'rechargeacc', c: 'sprecover' },
   315: { k: 'dmgbonus', c: 'dmgbonus' }, 316: { k: 'dmgbonus', c: 'dmgbonus' },
   317: { k: 'dmgbonus', c: 'dmgbonus' }, 318: { k: 'dmgbonus', c: 'dmgbonus' },
   319: { k: 'dmgbonus', c: 'dmgbonus' }, 323: { k: 'dmgbonus', c: 'dmgbonus' },
@@ -109,8 +126,9 @@ const ZPROP = {
 // 字段键 → 中文标签（属性行显示名）
 const ZPROP_LABEL = {
   hpmax: '生命值', attack: '攻击力', def: '防御力', breakstun: '冲击力', crit: '暴击率',
-  critdam: '暴击伤害', elementabnormalpower: '异常掌控', elementmystery: '异常精通',
+  critdam: '暴击伤害', sharpdmg: '锐暴伤害', elementabnormalpower: '异常掌控', elementmystery: '异常精通',
   penratio: '穿透率', sprecover: '能量自动回复', penvalue: '穿透值', dmgbonus: '伤害加成',
+  rechargeacc: '锐能自动累积', sheerforce: '贯穿力',
 }
 // 元素 type → 精灵类名（element-icon 用；小写；以太用 ether）
 const ZELEM = { 200: 'physical', 201: 'fire', 202: 'ice', 203: 'electric', 204: 'wind', 205: 'ether', 300: 'lumiflux' }
@@ -569,6 +587,9 @@ function findZzzStokenEntry(qq, uid = '') {
 // 详情长图用 deviceScaleFactor 代替 CSS zoom（见 system/render.js 注释）：
 // 2.4 与原先 zoom 的像素密度一致，输出仍为 1400 x 2.4 = 3360 宽。
 const ZZZ_PANEL_DSF = 3.2
+// 模板 include 用的绝对目录：框架渲染后端把模板存到 temp 目录，相对 './x.html'
+// 会被解析到根（/x.html）而找不到文件，必须用绝对路径拼 _tpl_path。
+const ZZZ_PANEL_TPL_DIR = path.join(PLUGIN_ROOT, 'resources', 'zzz_panel')
 
 /** 面板风格：dark（默认暗色霓虹）/ apple（深色玻璃，见 detail-apple.css） */
 function panelAppleStyle() {
@@ -617,15 +638,23 @@ const hasSetBoost = extra => !!(extra?.applied || []).some(x => x.src === '套�
 function calcDamageAreas(bp, level, extra = {}) {
   const crit = Math.min(1, toRatio(bp.crit?.final) + (extra.critRateAdd || 0))
   const critdmg = Math.min(5, toRatio(bp.critdam?.final) + (extra.critdmgAdd || 0))
+  const anomalyCritRate = Math.min(1, Number(extra.anomalyCritRateAdd) || 0)
+  const anomalyCritdmg = Math.min(5, Number(extra.anomalyCritdmgAdd) || 0)
+  const anomalyProficiency = Math.max(0, parseFloat(bp.elementmystery?.final) || 0) + (Number(extra.anomalyProficiencyAdd) || 0)
   const lv = level && level > 0 ? level : 1
   const getBase = l => Math.floor(0.1551 * Math.min(60, l) ** 2 + 3.141 * Math.min(60, l) + 47.2039)
   const base = getBase(lv)
-  const DEF = (50 / 50) * getBase(lv)
+  const enemyLevel = Math.max(1, Number(extra.enemyLevel) || lv)
+  const enemyBasicDEF = Number.isFinite(Number(extra.enemyBasicDEF)) ? Number(extra.enemyBasicDEF) : 50
+  const enemyResistance = Number.isFinite(Number(extra.enemyResistance)) ? Number(extra.enemyResistance) : -.2
+  const DEF = (enemyBasicDEF / 50) * getBase(enemyLevel)
   const penRatio = Math.min(2, toRatio(bp.penratio?.final) + (extra.penRatioAdd || 0))
   const pen = toNum(bp.penvalue?.final) + (extra.penValueAdd || 0)
   // 无视防御与穿透率分属两个乘数：DEF × (1-无视防御) × (1-穿透率) - 穿透值
   const defIgnore = Math.min(1, extra.defIgnoreAdd || 0)
   const effectiveDef = Math.max(0, DEF * (1 - defIgnore) * (1 - penRatio) - pen)
+  const isSheer = !!extra.isSheer
+  const stun = Math.min(5, Math.max(.2, Number(extra.stunVulnerability ?? 1) + (Number(extra.stunVulnerabilityAdd) || 0)))
   return {
     critical: 1 + crit * critdmg,
     crit,
@@ -642,15 +671,20 @@ function calcDamageAreas(bp, level, extra = {}) {
       ? (extra.boost || 1)
       : (toRatio(bp.dmgbonus?.final) + (extra.boost || 1)),
     vulnerability: extra.vulnerability || 1,
-    /* 失衡易伤：打失衡目标时游戏内是 ×1.5（部分角色/条件 ×2）。
-       默认按 1.5 计入 —— 目标是让数字贴近玩家在游戏里看到的值。
-       静态面板（工坊 properties）不含这一乘区，所以它会让「面板 × 倍率」
-       与最终伤害相差 1.5 倍，这是口径差不是算错；
-       需要纯静态对比时传 stunVulnerability: 1 关掉。 */
-    stun: Math.max(1, Number(extra.stunVulnerability ?? 1.5)),
+    // 与 ZZZ-Plugin 口径一致：目标默认未失衡；只计入技能规则明确提供的失衡易伤。
+    stun,
     // 抗性区 = 1 - (敌人抗性 - 无视抗性)；默认敌人抗性 -0.2（有弱点）
-    resistance: 1 - (-0.2 - (extra.resIgnoreAdd || 0)),
-    defence: Math.min(1, Math.max(0, base / (effectiveDef + base))),
+    resistance: 1 - (enemyResistance - (extra.resIgnoreAdd || 0)),
+    defence: isSheer ? 1 : Math.min(1, Math.max(0, base / (effectiveDef + base))),
+    isSheer,
+    anomalyCritRate,
+    anomalyCritdmg,
+    anomalyProficiency,
+    anomalyProficiencyArea: Math.min(10, anomalyProficiency / 100),
+    anomalyBoost: Math.min(3, Math.max(0, Number(extra.anomalyBoost ?? 1))),
+    anomalyDurationAdd: Number(extra.anomalyDurationAdd) || 0,
+    penetrationAdd: Number(extra.penetrationAdd) || 0,
+    sheerBoost: Math.min(9, Math.max(.2, Number(extra.sheerBoost) || 1)),
   }
 }
 
@@ -699,21 +733,26 @@ function skillCat(text) {
 function buildCalcDetail(bp, level, one) {
   const r = (v, n = 4) => Math.round(v * 10 ** n) / 10 ** n
   const a = one.areas
+  const isSheer = one.kind === 'sheer'
   const lv = level && level > 0 ? level : 1
   const enemyBase = Math.floor(0.1551 * Math.min(60, lv) ** 2 + 3.141 * Math.min(60, lv) + 47.2039)
-  const atk = parseFloat(bp?.attack?.final) || 0
+  const atk = one.atk ?? (parseFloat(bp?.attack?.final) || 0)
   const critRate = r(a.crit, 4)
   const critdmg = r(a.critdmg, 4)
   const penRatio = r(Math.min(2, toRatio(bp.penratio?.final) + (one.buff?.penRatioAdd || 0)), 4)
   const penValue = r(toNum(bp.penvalue?.final) + (one.buff?.penValueAdd || 0), 2)
   const defIgnore = r(Math.min(1, one.buff?.defIgnoreAdd || 0), 4)
   const resIgnore = r(one.buff?.resIgnoreAdd || 0, 4)
+  const penetration = one.sheerResult?.penetration || 0
   // 与 calcDamageAreas 保持同一公式：先扣无视防御，再扣穿透率，最后减穿透值
   const effDef = Math.max(0, enemyBase * (1 - defIgnore) * (1 - penRatio) - penValue)
   return {
+    kind: isSheer ? 'sheer' : 'normal',
     atk,
-    // 必须用 baseTotal（含多段追加），否则「等效倍率 × 攻击力」与基础区对不上
-    rate: r(one.baseTotal / (atk || 1), 3),
+    // 必须用 baseTotal（含多段追加），否则等效倍率与基础区对不上。
+    // 命破贯穿伤害的基础值按贯穿力计算，单独显示贯穿力与倍率。
+    rate: r(one.baseTotal / (isSheer ? (penetration || 1) : (atk || 1)), 3),
+    penetration,
     base: Math.round(one.baseTotal),
     critRate,
     critdmg,
@@ -721,6 +760,7 @@ function buildCalcDetail(bp, level, one) {
     critFormula: `1 + ${critRate} × ${critdmg}`,
     boost: r(a.boost, 3),
     vulnerability: r(a.vulnerability, 3),
+    stun: r(a.stun, 3),
     resistance: r(a.resistance, 3),
     resFormula: resIgnore ? `1 − (−0.2 − ${resIgnore})` : '1 − (−0.2)',
     resIgnore,
@@ -730,7 +770,8 @@ function buildCalcDetail(bp, level, one) {
     defIgnore,
     effDef: Math.round(effDef),
     defArea: r(a.defence, 4),
-    defFormula: `${enemyBase} ÷ (${Math.round(effDef)} + ${enemyBase})`,
+    defFormula: isSheer ? '贯穿伤害不受防御影响' : `${enemyBase} ÷ (${Math.round(effDef)} + ${enemyBase})`,
+    sheerBoost: r(a.sheerBoost, 3),
     expect: Math.round(one.expect),
     crit: Math.round(one.crit),
   }
@@ -741,19 +782,31 @@ function buildCalcDetail(bp, level, one) {
  * 注意各字段的口径：weapon.star 是**精炼**（1~5），rarity 才是稀有度；
  * 影画数是 avatar.rank；驱动盘套装名在 equip[].equip_suit.name（同名多件即为件数）。
  */
-function buildBuffContext(avatar, charName) {
+function buildBuffContext(avatar, charName, baseProps = {}) {
   const w = avatar?.weapon || {}
   return {
     charName,
     charFull: avatar?.full_name_mi18n || '',
+    profession: Number(avatar?.avatar_profession) || 0,
     element: ZELEM_STR[avatar?.element_type] || '',
     weapon: w?.name || '',
+    weaponProfession: Number(w?.profession) || 0,
     refine: Number(w?.star) || 0,
     suits: (avatar?.equip || []).map(d => d?.equip_suit?.name).filter(Boolean),
     rank: Number.isFinite(Number(avatar?.rank)) ? Number(avatar.rank) : undefined,
+    baseProps,
     // 核心被动的档位值按「核心技等级」代入
     tLevel: Number(avatar?.skills?.find(s => Number(s?.skill_type) === 5)?.level) || 1,
   }
+}
+
+function damageBuffDisplay(item = {}) {
+  const value = Number(item.value) || 0
+  if (item.type === '异常持续时间') return `${value}s`
+  if (['生命值', '防御力', '攻击力', '冲击力', '异常掌控'].includes(item.type)) {
+    return value !== 0 && Math.abs(value) < 1 ? `${Math.round(value * 1000) / 10}%` : String(Math.round(value * 100) / 100)
+  }
+  return `${Math.round(value * 1000) / 10}%`
 }
 
 /**
@@ -782,6 +835,18 @@ export function buildBasicProperties(a) {
 }
 
 export function calcDamage(bp, level, avatar, charName) {
+  if (String(avatar?.id) === '1601' || String(charName || '').replace(/[「」·\s]/g, '') === '挽昼') {
+    return calcWanzhouDamage({
+      bp,
+      level,
+      avatar,
+      charName,
+      getBuffAreas,
+      calcDamageAreas,
+      buildBuffContext,
+      damageBuffDisplay,
+    })
+  }
   const atk = parseFloat(bp?.attack?.final) || 0
   if (!atk) return { ok: false, error: '面板攻击力为 0，无法计算' }
 
@@ -790,7 +855,8 @@ export function calcDamage(bp, level, avatar, charName) {
 
   // 增益乘区（音擎/套装/核心被动/额外能力/影画）与技能有关：range 按技能代号过滤，
   // 所以每个技能单独取一次，见下方循环。
-  const buffBase = buildBuffContext(avatar, charName)
+  const buffBase = buildBuffContext(avatar, charName, bp)
+  const roleElement = ZELEM_STR[avatar?.element_type] || ''
   const table = new Map()
   for (const s of rates.skills) {
     if (!s.name || s.isHide) continue
@@ -829,22 +895,54 @@ export function calcDamage(bp, level, avatar, charName) {
     if (seen.has(key)) return null
     seen.add(key)
     const lv = levelOfType[typeOfBase[String(key)[0].toUpperCase()]] || 1
-    const rate = rateAt(entry, lv)
-    if (!Number.isFinite(rate) || rate <= 0) {
+    const rawRate = rateAt(entry, lv)
+    if (!Number.isFinite(rawRate) || rawRate <= 0) {
       // 提前返回也要把 key 从 seen 里移除，否则后续同键子段会被误判成循环引用
       seen.delete(key)
       return null
     }
-    const buff = getBuffAreas({ ...buffBase, key, dynLevel: buffBase.tLevel })
-    const areas = calcDamageAreas(bp, level, buff)
-    const base = rate * atk
-    const mul = areas.boost * areas.vulnerability * areas.resistance * areas.defence * (areas.stun || 1)
-    // 期望列含暴击率（期望值），暴击列不含 —— 两列口径不同，别混用
-    let expect = base * areas.critical * mul
-    let crit = base * (1 + areas.critdmg) * mul
+    const skillElement = entry.element === 'Physics' ? 'Physical' : (entry.element || roleElement)
+    const buff = getBuffAreas({ ...buffBase, element: skillElement, key, dynLevel: buffBase.tLevel })
+    const rate = rawRate + (Number(buff.multiplierAdd) || 0)
+    if (!(rate > 0)) {
+      seen.delete(key)
+      return null
+    }
+    const currentAtk = atk + (Number(buff.attackAdd) || 0)
+    const isSheer = Number(avatar?.avatar_profession) === 6 && skillElement === roleElement
+    const areas = calcDamageAreas(bp, level, { ...buff, isSheer })
+    let base
+    let expect
+    let crit
+    let baseTotal
+    let sheerResult = null
+    if (isSheer) {
+      sheerResult = calcSheerDamage({
+        atk: currentAtk,
+        rate,
+        penetrationAdd: buff.penetrationAdd,
+        critRate: areas.crit,
+        critdmg: areas.critdmg,
+        boost: areas.boost,
+        vulnerability: areas.vulnerability,
+        resistance: areas.resistance,
+        stun: areas.stun,
+        sheerBoost: areas.sheerBoost,
+      })
+      base = sheerResult.base
+      expect = sheerResult.expect
+      crit = sheerResult.crit
+      baseTotal = base
+    } else {
+      base = rate * currentAtk
+      const mul = areas.boost * areas.vulnerability * areas.resistance * areas.defence * (areas.stun || 1)
+      // 期望列含暴击率（期望值），暴击列不含 —— 两列口径不同，别混用
+      expect = base * areas.critical * mul
+      crit = base * (1 + areas.critdmg) * mul
+      baseTotal = base
+    }
     const adds = []
-    const parts = [{ key, name: entry.name, rate, base, expect, crit, areas, buff, dyn: depth > 0 }]
-    let baseTotal = base
+    const parts = [{ key, name: entry.name, rate, base, expect, crit, areas, buff, dyn: depth > 0, kind: isSheer ? 'sheer' : 'normal' }]
     for (const op of entry.ops || []) {
       if (op.op === 'add') {
         /* ops.add 有两种语义，必须分辨，不能一刀切：
@@ -855,7 +953,7 @@ export function calcDamage(bp, level, avatar, charName) {
            判据：rates 不小于子段 rates → 累计型（跳过叠加）；否则拼接型（叠加）。 */
         const sub = one(op.key, depth + 1)
         if (!sub) continue
-        const isCumulative = rate >= (sub.rate || 0)
+        const isCumulative = rawRate >= (sub.rawRate || sub.rate || 0)
         if (!isCumulative) {
           expect += sub.expect
           crit += sub.crit
@@ -878,7 +976,7 @@ export function calcDamage(bp, level, avatar, charName) {
       }
     }
     seen.delete(key)
-    return { key, name: entry.name, rate, base, baseTotal, areas, buff, expect, crit, adds, parts }
+    return { key, name: entry.name, rate, rawRate, atk: currentAtk, base, baseTotal, areas, buff, expect, crit, adds, parts, kind: isSheer ? 'sheer' : 'normal', sheerResult }
   }
 
   // 接口 skills[]：skill_type 0普攻 1特殊技 2闪避 3连携 5核心 6支援
@@ -920,12 +1018,13 @@ export function calcDamage(bp, level, avatar, charName) {
       out.push({
         name: title,
         skillType: Number(sk.skill_type),
+        kind: one1.kind,
         key: hit.key,
         level: skLv,
         rate: one1.rate,
         // 展示用的「等效倍率」= 这一招实际打出的总倍率（含追加段），否则
         // 多段技能只显示首段倍率会让人以为算错了
-        totalRate: Math.round((one1.baseTotal / atk) * 1000) / 1000,
+        totalRate: Math.round((one1.baseTotal / (one1.kind === 'sheer' ? (one1.sheerResult?.penetration || 1) : (one1.atk || atk))) * 1000) / 1000,
         base: Math.round(one1.baseTotal),
         boost: Math.round(one1.areas.boost * 1000) / 1000,
         expect: Math.round(one1.expect),
@@ -951,19 +1050,103 @@ export function calcDamage(bp, level, avatar, charName) {
           src: x.src,
           name: x.name,
           type: x.type,
-          value: `${Math.round(x.value * 1000) / 10}%`,
+          value: damageBuffDisplay(x),
         })),
         buffNames: one1.buff.applied.map(x => x.name),
         buffMiss: one1.buff.missing,
       })
     }
   }
+
+  // 异常结算不是普通 ATK×技能倍率：取上游角色规则显式声明的异常项，
+  // 再按本地 AnomalyData、异常精通/增伤/暴击及触发时长计算。
+  const anomalyRows = rates.anomalySkills || []
+  const anomalyTable = getAnomalyDataTable()
+  for (const skill of anomalyRows) {
+    const profile = findAnomalyData(anomalyTable, {
+      type: skill.type,
+      elementType: avatar?.element_type,
+      subElementType: avatar?.sub_element_type ?? avatar?.special_element_type ?? 0,
+    })
+    if (!profile || (skill.type !== '紊乱' && !(Number(profile.multiplier) > 0))) continue
+    const buff = getBuffAreas({
+      ...buffBase,
+      element: profile.element || buffBase.element,
+      key: skill.type,
+      dynLevel: buffBase.tLevel,
+    })
+    const anomaly = anomalyMultiplier(profile, {
+      type: skill.type,
+      durationAdd: buff.anomalyDurationAdd,
+      singleTick: /每/.test(skill.name),
+    })
+    if (!(anomaly.multiplier > 0)) continue
+    const areas = calcDamageAreas(bp, level, buff)
+    const result = calcAnomalyDamage({
+      atk,
+      multiplier: anomaly.multiplier,
+      anomalyProficiency: areas.anomalyProficiency,
+      level,
+      anomalyCritRate: areas.anomalyCritRate,
+      anomalyCritdmg: areas.anomalyCritdmg,
+      boost: areas.boost,
+      vulnerability: areas.vulnerability,
+      resistance: areas.resistance,
+      defence: areas.defence,
+      stun: areas.stun,
+      anomalyBoost: areas.anomalyBoost,
+    })
+    const r4 = value => Math.round(value * 10000) / 10000
+    const buffList = buff.applied.map(item => ({ ...item, value: damageBuffDisplay(item) }))
+    out.push({
+      name: skill.name,
+      skillType: -1,
+      key: skill.type,
+      kind: 'anomaly',
+      level: 1,
+      rate: r4(anomaly.multiplier),
+      totalRate: r4(anomaly.multiplier),
+      base: Math.round(result.base),
+      boost: r4(areas.boost),
+      expect: Math.round(result.expect),
+      crit: result.crit == null ? '—' : Math.round(result.crit),
+      adds: [],
+      parts: [],
+      buffList,
+      buffNames: buff.applied.map(item => item.name),
+      buffMiss: buff.missing,
+      calc: {
+        kind: 'anomaly',
+        atk,
+        rate: r4(anomaly.multiplier),
+        ticks: anomaly.ticks,
+        duration: r4(anomaly.duration),
+        base: Math.round(result.base),
+        critRate: r4(result.critRate),
+        critdmg: r4(result.critdmg),
+        critArea: r4(result.critArea),
+        boost: r4(areas.boost),
+        vulnerability: r4(areas.vulnerability),
+        resistance: r4(areas.resistance),
+        defArea: r4(areas.defence),
+        stun: r4(areas.stun),
+        anomalyProficiency: r4(areas.anomalyProficiency),
+        proficiencyArea: r4(result.proficiencyArea),
+        levelArea: r4(result.levelArea),
+        anomalyBoost: r4(result.anomalyBoost),
+        expect: Math.round(result.expect),
+        crit: result.crit == null ? null : Math.round(result.crit),
+        critFormula: `1 + ${r4(result.critRate)} × ${r4(result.critdmg)}`,
+      },
+    })
+  }
+
   if (!out.length) return { ok: false, error: '接口技能与倍率表没有交集（该角色可能未收录倍率）' }
 
   // 按总伤害降序：面板上最痛的招式排前面；顶部乘区也要取这个技能，不能取接口顺序第一个
   out.sort((a, b) => (b.expect - a.expect))
   const topBuff = getBuffAreas({ ...buffBase, key: out[0].key, dynLevel: buffBase.tLevel })
-  const areas = calcDamageAreas(bp, level, topBuff)
+  const areas = calcDamageAreas(bp, level, { ...topBuff, isSheer: out[0].kind === 'sheer' })
   const critdmg = areas.critdmg
   const r2 = (v) => Math.round(v * 1000) / 1000
   const buffRows = topBuff.applied.map(x => ({ src: x.src, name: x.name, type: x.type, value: `${r2(x.value * 100)}%` }))
@@ -978,9 +1161,10 @@ export function calcDamage(bp, level, avatar, charName) {
     // 口径说明：写进面板，免得看到数字却不知道它算的是什么
     notes: [
       '期望＝1+暴击率×暴伤 的期望值；暴击列按必暴击计，不含暴击率。',
-      '敌方面板按角色等级、1级基础防御50、抗性-0.2（有弱点）估算；已计失衡易伤 ×1.5。',
+      '敌方面板按角色等级、1级基础防御50、抗性-0.2（有弱点）估算；默认目标未失衡。',
       '增伤区只计音擎、套装、核心被动、额外能力、影画；技能自身倍率型增伤（如对某目标增伤50%）未计。',
       '等效倍率含多段追加（如蓄力攻击＝蓄力段＋回旋斩击）；各段按各自技能等级代入，并分别套用各自生效的增益。',
+      '异常结算另计异常精通、等级、异常增伤与异常暴击；命破同属性招式按贯穿伤害计算，不计敌方防御。',
       buffMiss.length ? `未收录：${buffMiss.join('、')}` : '',
     ].filter(Boolean),
     skills: out,
@@ -1705,8 +1889,8 @@ const RULE_LABEL = { strong: '强攻', stun: '击破', anomaly: '异常', suppor
 const PROF_WEIGHT_NAME = { 1: '强攻', 2: '击破', 3: '异常', 4: '支援', 5: '防护', 6: '命破', 7: '锋御' }
 
 /** 取评分权重（按 property_id） */
-function getScoreWeight(charName, stats, profession, elementType, baseProps = {}) {
-  const zzzp = zzzpScoreWeight({ charName, stats, profession, elementType, baseProps })
+function getScoreWeight(charName, stats, profession, elementType, baseProps = {}, rank = 0) {
+  const zzzp = zzzpScoreWeight({ charName, stats, profession, elementType, baseProps, rank })
   if (zzzp) return zzzp
   const elemId = ELEM_DMG_ID[elementType]
   /* 角色级覆盖优先：命中就直接用覆盖表，不再看职业 */
@@ -1748,8 +1932,8 @@ function discGrade(score) {
  * 导致「%雅排名」与「%雅面板」算出两个不同的分数。
  * 以后调权重只改这一处。
  */
-export function calcEquipScore(equip_final, charName, stats, profession, elementType, baseProps = {}) {
-  const { ruleName, weight } = getScoreWeight(charName, stats, profession, elementType, baseProps)
+export function calcEquipScore(equip_final, charName, stats, profession, elementType, baseProps = {}, rank = 0) {
+  const { ruleName, weight } = getScoreWeight(charName, stats, profession, elementType, baseProps, rank)
   let total = 0
   const discScores = []
   let useful = 0
@@ -1966,7 +2150,7 @@ async function normalizeDetail(a, uid) {
 
   // 驱动盘
   const discsRaw = a?.equip || []
-  const _vw = (() => { try { return getScoreWeight(a?.name_mi18n || '', {}, a?.avatar_profession, a?.element_type, basic_properties).weight || {} } catch { return {} } })()
+  const _vw = (() => { try { return getScoreWeight(a?.name_mi18n || '', {}, a?.avatar_profession, a?.element_type, basic_properties, a?.rank).weight || {} } catch { return {} } })()
   const equip_final = discsRaw.map(d => {
     const suit = d.equip_suit || {}
     return {
@@ -2021,7 +2205,7 @@ async function normalizeDetail(a, uid) {
     am: parseFloat(basic_properties.elementabnormalpower?.final) || 0,
     ap: parseFloat(basic_properties.elementmystery?.final) || 0,
   }
-  const scoreRes = calcEquipScore(equip_final, a?.name_mi18n || '', scoreStats, a?.avatar_profession, a?.element_type, basic_properties)
+  const scoreRes = calcEquipScore(equip_final, a?.name_mi18n || '', scoreStats, a?.avatar_profession, a?.element_type, basic_properties, a?.rank)
   equip_final.forEach(e=>e.properties.forEach(x=>{x.base_score=(scoreRes.weight[x.pid]>0?1:0)}))
   const statWeight = pid => Math.round((scoreRes.weight?.[Number(pid)] || 0) * 100)
 
@@ -2062,28 +2246,32 @@ async function normalizeDetail(a, uid) {
   }
   const sets = Object.values(setMap)
 
-  // 属性行（固定顺序，供模板 {{each}} 遍历；伤害加成用元素图标）
-  const STAT_ORDER = [
-    ['hpmax', '生命值'], ['attack', '攻击力'], ['def', '防御力'], ['breakstun', '冲击力'],
-    ['crit', '暴击率'], ['critdam', '暴击伤害'], ['elementabnormalpower', '异常掌控'], ['elementmystery', '异常精通'],
-    ['penratio', '穿透率'], ['sprecover', '能量自动回复'], ['dmgbonus', '伤害加成'], ['penvalue', '穿透值'],
-  ]
-  const stat_rows = []
-  for (const [k, label] of STAT_ORDER) {
-    const v = basic_properties[k]
+  /* 属性行：不再写死清单，直接从接口 properties 逐条转换（每个角色的属性项与顺序都可能不同，
+     如挽昼没有「攻击力」但有「锐暴伤害/锐能自动累积」，叶瞬光有「攻击力/能量自动回复」）。
+     转换结果挂到 charData.attr，顶部模板 profile-attr.html 逐行渲染名称/数值/增量。 */
+  const attr = []
+  const seenStat = new Set()
+  for (const p of (a?.properties || [])) {
+    const meta = ZPROP[p.property_id] || null
+    const key = meta?.k || ''
+    if (!key) continue // 未识别的属性项直接跳过，避免模板显示空行
+    if (seenStat.has(key)) continue // 同一属性多次出现（如长/短 id 混）只保留首条
+    seenStat.add(key)
+    const v = basic_properties[key]
     if (!v) continue
-    // 权重：这一条属性在评分里值多少分（0~100），模板里作为小徽章跟在属性名后面
-    const weight = statWeight(k === 'dmgbonus' ? ELEM_DMG_ID[a?.element_type] : STAT_ROW_PID[k])
-    // 伤害加成的属性名带元素前缀（冰属性伤害加成），太长会把权重徽章挤掉；
-    // 元素已由图标颜色区分，标签统一用「伤害加成」（与喵喵面板一致）
-    const row = { pid: k === 'dmgbonus' ? ELEM_DMG_ID[a?.element_type] : STAT_ROW_PID[k], label, weight, base: v.base, add: v.add, final: v.final }
-    if (k === 'dmgbonus') stat_rows.push({ ...row, icon: 'element', cls: elementStr })
-    else stat_rows.push({ ...row, icon: 'prop', cls: k })
+    const isDmg = key === 'dmgbonus'
+    const pid = isDmg ? ELEM_DMG_ID[a?.element_type] : STAT_ROW_PID[key]
+    // 标签：已知键用统一中文名，否则用接口给的名字（兼容新属性）
+    const label = ZPROP_LABEL[key] || p.property_name || key
+    const weight = pid ? statWeight(pid) : 0
+    const row = { key, pid, label, weight, base: v.base, add: v.add, final: v.final }
+    if (isDmg) attr.push({ ...row, icon: 'element', cls: elementStr })
+    else attr.push({ ...row, icon: 'prop', cls: meta?.c || key })
   }
   /* 接口只给生命/攻击/防御的 base，其余项用角色静态数据补出「基础 + 加成」，
      这样穿透率 0% 也能显示成「0.0% + 24.0%」（主词条/副词条都在加成里） */
   try {
-    fillBaseAdd(stat_rows, {
+    fillBaseAdd(attr, {
       charId: a?.id,
       level: a?.level,
       promo: a?.promote_level ?? a?.promotion_level ?? 6,
@@ -2092,6 +2280,21 @@ async function normalizeDetail(a, uid) {
   } catch (err) {
     logger.debug?.(`[HoYoGet][zzz_panel] 属性基础值推算失败：${err?.message || err}`)
   }
+  /* 挽昼（1601）被动：每 1% 初始暴击伤害提升 0.35% 初始暴击率。
+     面板展示时把暴击伤害折算进暴击率（计算模型另行处理，见 zzz_wanzhou_damage.js）。 */
+  if (String(a?.id || '') === '1601') {
+    const critRow = attr.find(r => r.key === 'crit')
+    const cdmgRow = attr.find(r => r.key === 'critdam')
+    if (critRow && cdmgRow) {
+      const cdmg = parseFloat(String(cdmgRow.final).replace(/[^\d.]/g, '')) || 0
+      const crit = parseFloat(String(critRow.final).replace(/[^\d.]/g, '')) || 0
+      const add = Math.round((cdmg * 0.35) * 10) / 10
+      critRow.final = `${Math.round((crit + add) * 10) / 10}%`
+      critRow.convert = `暴伤×0.35 +${add}%`
+    }
+  }
+  // stat_rows 保持旧字段名供雷达等内部逻辑使用，与 attr 同源
+  const stat_rows = attr
 
   const apiPortrait = a?.role_vertical_painting_url || a?.role_square_url || ''
   const fullBody = getZzzFullBody(a)
@@ -2099,10 +2302,13 @@ async function normalizeDetail(a, uid) {
   /* portraits.json 的 zzz 兜底多为 300×300 方图（头像），只能垫在最后，
      不能盖过官方全身立绘，否则面板左侧就变成大头照。 */
   const portraitFallback = zzzPortraitUrl(a?.name_mi18n) || zzzPortraitUrl(a?.full_name_mi18n) || ''
+  /* 挽昼（1601）新角色的外部图库/旧 sprite 表曾返回错角色立绘；该角色接口已提供
+     官方 role_vertical_painting_url，固定优先使用本人立绘，避免图库里的同名错图覆盖。 */
+  const preferredOfficialPortrait = String(a?.id || '') === '1601' ? apiPortrait : ''
   const charData = {
     uid: uid || a?.id || '',
-    // 自定义面板（本地/在线图库） > 官方全身立绘 > 日历兜底图 > 接口竖图/方图
-    role_icon: String(customPortrait || fullBody?.primary || portraitFallback || apiPortrait || ""),
+    // 挽昼优先用接口官方立绘；其他角色按自定义图库 > 官方全身图 > 官方接口图 > 日历兜底图。
+    role_icon: String(preferredOfficialPortrait || customPortrait || fullBody?.primary || apiPortrait || portraitFallback || ""),
     role_fallback: fullBody?.fallback || apiPortrait,
     skills,
     rarity,
@@ -2133,6 +2339,7 @@ async function normalizeDetail(a, uid) {
     rateCovered,
     sets,
     dataMissing: propsMissing,
+    attr,
     stat_rows,
     radar: buildZZZRadar(stat_rows),
   }
@@ -2882,7 +3089,7 @@ export class zzz_panel_list extends plugin {
         am: parseFloat(basic_properties.elementabnormalpower?.final) || 0,
         ap: parseFloat(basic_properties.elementmystery?.final) || 0,
       }
-      const scoreRes = calcEquipScore(equip, name, scoreStats, a?.avatar_profession, a?.element_type, basic_properties)
+      const scoreRes = calcEquipScore(equip, name, scoreStats, a?.avatar_profession, a?.element_type, basic_properties, a?.rank)
         uidRecords.set(name, { score: hasProps ? scoreRes.score : null, rating: hasProps ? scoreRes.rating : null, ruleName: scoreRes.ruleName, hasProps, hasEquip, updatedAt: a?.__updatedAt || 0 })
     }
     // 1) 本插件自己的 records（单角色详情落盘，优先）
@@ -3189,7 +3396,7 @@ export class zzz_panel_list extends plugin {
         logger.debug?.(`[HoYoGet][zzz_panel] 面板记录落盘失败：${err?.message || err}`)
       }
       const bgImage = await resolvePanelBg()
-      const img = await render('zzz_panel/detail', { ...detail, footer, zzzWorkshop, appleStyle: panelAppleStyle(), bgImage, ...getPlayerBadge(e, gamePlayer) }, { e, ret: true, dsf: ZZZ_PANEL_DSF })
+      const img = await render('zzz_panel/detail', { ...detail, tplPath: ZZZ_PANEL_TPL_DIR, footer, zzzWorkshop, appleStyle: panelAppleStyle(), bgImage, ...getPlayerBadge(e, gamePlayer) }, { e, ret: true, dsf: ZZZ_PANEL_DSF })
       const sent = img // render(ret:true) 已自动 e.reply 发送，此处仅保留引用供下方缓存使用
       // 缓存面板用的角色原图，供「%原图」直接取回
       const roleIcon = detail.charData?.role_icon
@@ -3467,6 +3674,7 @@ export class zzz_panel_list extends plugin {
       out.avatar_profession,
       out.element_type,
       baseProps,
+      6,
     )
     const num = v => {
       const m = String(v ?? '').replace(/,/g, '').match(/-?\d+(?:\.\d+)?/)
@@ -3488,8 +3696,9 @@ export class zzz_panel_list extends plugin {
       if (id === 31203) return 8
       if (id === 23103) return 9
       if (id === 23203) return 232
+      if (id === 19) return 19
       if (id === 30502) return 11
-      if (id >= 31503 && id <= 32303) return Math.trunc(id / 100)
+      if ([31503, 31603, 31703, 31803, 31903, 32303].includes(id)) return Math.trunc(id / 100)
       return null
     }
     const totals = equips => {
@@ -3773,6 +3982,7 @@ export class zzz_panel_list extends plugin {
       const detail = await normalizeDetail(raw, '100000000')
       const img = await render('zzz_panel/detail', {
         ...detail,
+        tplPath: ZZZ_PANEL_TPL_DIR,
         footer: `${COPYRIGHT_TEXT} · 理论极限`,
         appleStyle: panelAppleStyle(),
         bgImage: await resolvePanelBg(e),
@@ -3851,7 +4061,7 @@ export class zzz_panel_list extends plugin {
       let equipRating = ''
       if (hasDisc) {
         try {
-          const sr = calcEquipScore(equip, charName, scoreStats, it?.avatar_profession, it?.element_type, bp)
+          const sr = calcEquipScore(equip, charName, scoreStats, it?.avatar_profession, it?.element_type, bp, merged?.rank)
           equipScore = zzzNum(sr?.score)
           equipRating = sr?.rating ?? ''
         } catch (err) {

@@ -450,6 +450,28 @@
     "CHS": "艾瑞儿",
     "JA": "アリエル"
   },
+  "54024": {
+    "sprite_id": "49",
+    "icon": "UI/Sprite/A1DynamicLoad/BangbooModGarage/UnPacker/BangbooRole/BangbooGarageRole49.png",
+    "rank": 4,
+    "codename": "Sleepwalkerboo",
+    "EN": "Sleepwalkerboo",
+    "desc": "May Roscaelifer shine eternal!",
+    "KO": "몽유부",
+    "CHS": "梦游布",
+    "JA": "ムユウノボンプ"
+  },
+  "54025": {
+    "sprite_id": "50",
+    "icon": "UI/Sprite/A1DynamicLoad/BangbooModGarage/UnPacker/BangbooRole/BangbooGarageRole50.png",
+    "rank": 3,
+    "codename": "Pom-Pom",
+    "EN": "Pom-Pom",
+    "desc": "A mysterious, fluffy being.",
+    "KO": "「폼폼」",
+    "CHS": "「帕姆」",
+    "JA": "「パム」"
+  },
   "55098": {
     "sprite_id": "",
     "icon": "",

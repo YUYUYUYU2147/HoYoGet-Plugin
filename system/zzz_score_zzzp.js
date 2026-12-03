@@ -1,4 +1,4 @@
-// 绝区零驱动盘评分：规则与权重对齐 ZZZ-Plugin（ZZZure/ZZZ-Plugin）
+// 绝区零驱动盘评分：规则与权重同步自 YUYUYUYU2147/ZZZ-Plugin main
 // 线上数据：resources/map 下的 EquipScore 与 EquipBaseValue
 // 6 小时缓存；请求失败用磁盘缓存；再失败返回 null，由调用方回落自研权重
 import fs from "node:fs"
@@ -7,16 +7,18 @@ import { fileURLToPath } from "node:url"
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const CACHE_DIR = path.join(PLUGIN_ROOT, "data", "zzz_panel", "zzzp_cache")
+const STATIC_MAP_DIR = path.join(PLUGIN_ROOT, "resources", "zzz", "map")
 const TTL = 21600000
 const TIMEOUT = 8000
 const MAPS = ["EquipScore", "EquipBaseValue"]
 const MIRRORS = [
-  "https://cdn.jsdelivr.net/gh/ZZZure/ZZZ-Plugin@master/resources/map",
-  "https://raw.githubusercontent.com/ZZZure/ZZZ-Plugin/master/resources/map",
+  "https://cdn.jsdelivr.net/gh/YUYUYUYU2147/ZZZ-Plugin@main/resources/map",
+  "https://raw.githubusercontent.com/YUYUYUYU2147/ZZZ-Plugin/main/resources/map",
 ]
 const state = { data: {}, at: 0, task: null }
 const cacheFile = (name) => path.join(CACHE_DIR, name + ".json")
 const readCache = (name) => { try { return JSON.parse(fs.readFileSync(cacheFile(name), "utf8")) } catch (e) { return null } }
+const readStaticMap = (name) => { try { return JSON.parse(fs.readFileSync(path.join(STATIC_MAP_DIR, name + ".json"), "utf8")) } catch (e) { return null } }
 const writeCache = (name, data) => { try { fs.mkdirSync(CACHE_DIR, { recursive: true }); fs.writeFileSync(cacheFile(name), JSON.stringify(data)) } catch (e) { } }
 
 async function fetchJson(name) {
@@ -41,7 +43,8 @@ export function zzzpWarmup() {
   if (!state.data.EquipScore) {
     for (const name of MAPS) {
       if (state.data[name]) continue
-      const disk = readCache(name)
+      const local = readStaticMap(name)
+      const disk = local || readCache(name)
       if (disk) state.data[name] = disk
     }
     if (state.data.EquipScore) state.at = Date.now()
@@ -97,6 +100,30 @@ const DEFAULT_RULES = {
   5: ["辅助·双爆", "辅助·异常"],
   6: ["命破·双爆"],
   7: ["锋御·双爆"],
+}
+
+/* Latest ZZZ-Plugin character-specific score.js overrides. These are applied
+   after EquipScore's generic rule, matching its scoreFnc override semantics. */
+function characterWeightOverride(name, ctx, rank, elemId, currentWeight) {
+  const key = normName(name)
+  const critValue = ctx.crit * 2 + ctx.critdmg
+  if (key.startsWith('爱丽丝') && critValue >= 2 && ctx.ap < 300) {
+    const weight = {
+      12102: .75, 20103: 1, 21103: 1, 23103: 1,
+      23203: .25, 31203: .5, 31503: 1,
+    }
+    return { name: '直伤流', weight }
+  }
+  if (key.startsWith('本') && critValue >= 2) {
+    return { name: '你没戴安全帽！', weight: {
+      12102: .75, 13102: .5, 20103: 1, 21103: 1,
+      23103: 1, 23203: .25, 31603: 1,
+    } }
+  }
+  if (key.startsWith('薇薇安') && Number(rank) >= 4) {
+    return { name: '高影画', weight: { ...currentWeight, 21103: .25 } }
+  }
+  return null
 }
 function parsedWeight(name, elemId) {
   const raw = RULE_WEIGHTS[name]
@@ -165,6 +192,12 @@ export function zzzpScoreWeight(opts) {
     }
   }
   if (!weight) return null
+
+  const override = characterWeightOverride(o.charName || o.charFull, ctx, o.rank, elemId, weight)
+  if (override) {
+    ruleName = override.name
+    weight = override.weight
+  }
   const bv = state.data.EquipBaseValue
   if (bv) {
     const pairs = [[11103, 11102, "hpmax"], [12103, 12102, "attack"], [13103, 13102, "def"]]

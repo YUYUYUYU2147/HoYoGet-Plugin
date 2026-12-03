@@ -783,7 +783,49 @@ function loadZzzIconIndex() {
 }
 
 /** 给缺少图标的条目按名称补图标（不覆盖已有图标） */
+/**
+ * 清理「小程序日精度占位」与真实逐抽重复的五星。
+ *
+ * 小程序调频统计只给到日精度（时间统一落在 12:00:00）、且没有游戏内逐抽 id，
+ * 于是用合成 id 落库；同一抽若官方/工坊也记成了真实 id（精确到秒），两者 id 不同，
+ * unionRecords 按 id 去重就去不掉，面板上同一角色会显示两次。
+ *
+ * 判定：某条五星是合成占位（item_id 为空且 id 形如 …000000000N 的合成编号），
+ * 同池里已存在同名、真实 id、且同一年份 的记录，则视为重复丢弃。
+ */
+function dropMiniPhantomRecords(pools) {
+  const synthRe = /0{6,}\d{1,3}$/
+  const toMs = t => {
+    const s = String(t || '').trim()
+    if (!s) return NaN
+    const v = Date.parse(s.replace(/-/g, '/'))
+    return Number.isFinite(v) ? v : NaN
+  }
+  const yearOf = ms => Number.isFinite(ms) ? new Date(ms).getFullYear() : NaN
+  for (const pool of Object.values(pools || {})) {
+    if (!Array.isArray(pool?.records)) continue
+    const list = pool.records
+    const reals = list.filter(r => r && r.item_id && !synthRe.test(String(r.id || '')))
+    const keep = list.filter(r => {
+      const rid = String(r?.id || '')
+      const isSynth = !r?.item_id && synthRe.test(rid)
+      if (!isSynth) return true
+      const y = yearOf(toMs(r?.time))
+      const dup = reals.some(o => String(o.name || '') === String(r.name || '')
+        && yearOf(toMs(o.time)) === y)
+      return !dup
+    })
+    if (keep.length !== list.length) {
+      pool.records = keep
+      pool.fiveNum = keep.length
+      if (Array.isArray(pool.recent) && pool.recent === list) pool.recent = keep
+    }
+  }
+  return pools
+}
+
 function fillZzzIcons(pools) {
+  dropMiniPhantomRecords(pools)
   const index = loadZzzIconIndex()
   if (!index.size) return pools
   let filled = 0

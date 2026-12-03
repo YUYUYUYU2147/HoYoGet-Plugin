@@ -89,6 +89,7 @@ export function damageSkillsAt(charNameOrId, skillLevel = 16) {
     .map(s => ({
       name: s.name || '',
       key: s.key,
+      element: s.element || '',
       // 下标 0 = 1 级，超出则夹到末级
       rate: Number(s.rates[Math.min(lv, s.rates.length) - 1]),
       // 同时带出整张表，便于调用方按各自等级再取一次
@@ -102,7 +103,12 @@ export function damageSkillsAt(charNameOrId, skillLevel = 16) {
       isMain: !!s.isMain,
     alsoShow: !!s.alsoShow
     }))
-  return { ok: true, char, skillLevel: lv, skills }
+  const anomalySkills = (char.anomalySkills || []).map(s => ({
+    name: String(s.name || '').trim(),
+    type: String(s.type || '').trim(),
+    kind: 'anomaly',
+  })).filter(s => s.name && s.type)
+  return { ok: true, char, skillLevel: lv, skills, anomalySkills }
 }
 
 /** 人工核对用 */

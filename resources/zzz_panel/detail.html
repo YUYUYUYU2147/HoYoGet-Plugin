@@ -41,20 +41,7 @@
             </div>
             <div class="uid"><span class="lv-badge">Lv.{{c.level}}</span> UID {{uid}}</div>
             <div class="stats">
-              {{each c.stat_rows r}}
-              <div class="row">
-                {{if r.icon == 'element'}}
-                <span class="element-icon {{r.cls}}"></span>
-                {{else}}
-                <span class="prop-icon {{r.cls}}"></span>
-                {{/if}}
-                <span class="label{{if r.weight >= 80}} w-hi{{else if r.weight >= 50}} w-mid{{/if}}">{{r.label}}</span>
-                <!-- 权重徽章/基础值即使为空也要占位，否则每行的数字列会随内容左右错位 -->
-                <span class="wt{{if r.weight >= 80}} gold{{/if}}">{{r.weight || ''}}</span>
-                <span class="mid">{{if r.base}}{{r.base}}{{if r.add}}<span class="add">+{{r.add}}</span>{{/if}}{{/if}}</span>
-                <span class="final">{{r.final}}</span>
-              </div>
-              {{/each}}
+              {{set _attrWrap = { attr: c.attr } }}{{include _tpl_path + '/profile-attr.html' _attrWrap}}
             </div>
           </div>
         </div>
@@ -241,15 +228,16 @@
           <div class="dmg-wrap">
             <div class="dmg-head">
               <div class="dmg-mul">综合乘区<b>{{c.damage.areasTxt}}</b></div>
-              <div class="dmg-atk">攻击力 <b>{{c.damage.atk}}</b></div>
+              <div class="dmg-atk">{{if c.damage.isWanzhou}}防御力{{else}}攻击力{{/if}} <b>{{c.damage.atk}}</b></div>
             </div>
             <table class="dmg-table">
-              <tr><th class="idx">#</th><th class="n">技能</th><th class="r">等效倍率</th><th class="r">增伤区</th><th class="r">期望</th><th class="r">暴击</th></tr>
+              <tr><th class="idx">#</th><th class="n">技能</th><th class="r">{{if c.damage.isWanzhou}}防御倍率{{else}}等效倍率{{/if}}</th><th class="r">{{if c.damage.isWanzhou}}锐化区{{else}}增伤区{{/if}}</th><th class="r">期望</th><th class="r">{{if c.damage.isWanzhou}}最高锐暴{{else}}暴击{{/if}}</th></tr>
               {{each c.damage.skills d i}}
               <tr><td class="idx">{{i + 1}}</td><td class="n">{{d.name}} <i>Lv{{d.level}}</i>{{if d.adds.length}}<u>多段</u>{{/if}}</td><td class="r">{{d.totalRate}}</td><td class="r">{{d.boost}}</td><td class="r">{{d.expect}}</td><td class="r crit">{{d.crit}}</td></tr>
               {{/each}}
             </table>
             <div class="dmg-sub">看详细计算：米游社{{c.full_name_mi18n}}伤害1 / 2 / 3 …（序号见左列）</div>
+            {{if c.damage.isWanzhou}}<div class="dmg-sub">本地倍率模拟 · 防御倍率 × 公共乘区 × 锐化区 × 锐暴期望；默认敌方70级、0抗性、未失衡，极昼与额外能力生效</div>{{/if}}
             {{if c.damage.buffRows}}
             <div class="dmg-sub">已计入增益（以「{{c.damage.skills[0].name}}」为准）</div>
             <div class="dmg-buffs">

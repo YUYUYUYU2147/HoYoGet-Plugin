@@ -2,20 +2,21 @@
  * 提取绝区零增益（buff）静态数据 → system/default/zzz_buff.json
  *
  * 与 extract_zzz_skill_rate.mjs 同源同原则：
- *   只**提取公开的数值事实**（音擎/套装/额外能力的效果数值），
- *   不复制 ZZZ-Plugin 的 Calculator.js / BuffManager.js 计算引擎。
+ *   提取上游公开的音擎/套装/角色增益数据，HoYoGet 使用自己的计算实现。
  * 运行时只做「查表 + 求和」，逻辑在本插件自己的 system/zzz_buff.js。
  *
  * 来源目录：../../ZZZ-Plugin/dist/model/damage/{weapon,set,character}
- * 运行：node tools/extract_zzz_buff.mjs
+ * 运行：node tools/extract_zzz_buff.mjs [--zzz-root <ZZZ-Plugin checkout>]
  */
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const rootArg = process.argv.indexOf('--zzz-root')
+const rootOption = rootArg >= 0 ? process.argv[rootArg + 1] : ''
 // ZZZ-Plugin 不一定在 process.cwd() 下（例如从插件目录里直接跑脚本），逐个探测
-const ZZZ_ROOTS = [
+const ZZZ_ROOTS = (rootOption || process.env.ZZZ_PLUGIN_ROOT) ? [path.resolve(rootOption || process.env.ZZZ_PLUGIN_ROOT)] : [
   path.join(process.cwd(), 'plugins', 'ZZZ-Plugin'),
   path.join(PLUGIN_ROOT, '..', 'ZZZ-Plugin'),
 ]
@@ -59,16 +60,27 @@ function normValue(v, skipped, where) {
   if (typeof v === 'number') return Number.isFinite(v) ? v : null
   if (typeof v === 'string') return { dyn: v }
   if (Array.isArray(v)) return v.every(x => typeof x === 'number') ? v.slice() : null
+  if (typeof v === 'function' && /calc\.get_HP\(\)\s*\*\s*0\.1/.test(v.toString())) return { dyn: 'hp10' }
   skipped.push({ where, reason: typeof v === 'function' ? 'function' : typeof v, value: String(v).slice(0, 60) })
   return null
 }
 
 function normBuff(b, skipped, where) {
+  if (typeof b.check === 'function' || typeof b.teamTarget === 'function' || typeof b.max === 'function') {
+    skipped.push({ where: `${where}:${b.name || '?'}`, reason: 'conditional rule' })
+    return null
+  }
   const value = normValue(b.value, skipped, `${where}:${b.name || '?'}`)
   if (value === null) return null
   const out = { type: b.type, value }
   if (b.element) out.element = b.element
   if (b.range) out.range = Array.isArray(b.range) ? b.range.slice() : [b.range]
+  if (b.include) out.include = Array.isArray(b.include) ? b.include.slice() : [b.include]
+  if (b.exclude) out.exclude = Array.isArray(b.exclude) ? b.exclude.slice() : [b.exclude]
+  if (b.redirect) out.redirect = Array.isArray(b.redirect) ? b.redirect.slice() : [b.redirect]
+  if (b.stackable === false) out.stackable = false
+  if (typeof b.max === 'number') out.max = b.max
+  if (typeof b.percentBase === 'string') out.percentBase = b.percentBase
   if (typeof b.check === 'number') out.check = b.check
   if (typeof b.profession === 'string' || typeof b.profession === 'number') out.profession = b.profession
   return out
@@ -133,7 +145,7 @@ const chars = {}
     if (fs.existsSync(dataFile)) {
       try { levels = JSON.parse(fs.readFileSync(dataFile, 'utf8')).buff || null } catch { /* 忽略 */ }
     }
-    const dynUsed = [...illum, ...core, ...mindscape].filter(b => b.value && b.value.dyn).map(b => b.value.dyn)
+    const dynUsed = [...illum, ...core, ...mindscape].filter(b => b.value && b.value.dyn && b.value.dyn !== 'hp10').map(b => b.value.dyn)
     chars[d] = {
       core, illum, mindscape,
       levels: levels && dynUsed.length ? levels : null,
@@ -143,7 +155,7 @@ const chars = {}
 }
 
 const out = {
-  _comment: '绝区零增益数据。数值来源为社区依据官方数值整理的公开数据表（ZZZ-Plugin dist/model/damage/*），非米游社接口返回。仅为数值，不含其计算引擎。重生成：node tools/extract_zzz_buff.mjs',
+  _comment: '绝区零增益数据同步自 YUYUYUYU2147/ZZZ-Plugin dist/model/damage/{weapon,set,character}，非米游社接口返回。HoYoGet 使用独立计算实现；上游许可证见 resources/zzz/ZZZ-Plugin-LICENSE.txt。重生成：node tools/extract_zzz_buff.mjs --zzz-root <checkout>',
   _valueKinds: {
     number: '固定值',
     array: '音擎精炼 1~5 档（下标 0 = 精炼 1）；角色核心被动为技能等级 1~7 档',

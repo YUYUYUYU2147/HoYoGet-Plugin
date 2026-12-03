@@ -34,6 +34,9 @@ if (!ZZZ) {
 
 const partners = JSON.parse(fs.readFileSync(path.join(ZZZ, 'PartnerId2Data.json'), 'utf8'))
 const weapons = JSON.parse(fs.readFileSync(path.join(ZZZ, 'WeaponId2Data.json'), 'utf8'))
+const rateFile = path.join(ROOT, 'system', 'default', 'zzz_skill_rate.json')
+const skillRate = JSON.parse(fs.readFileSync(rateFile, 'utf8'))
+const modeledIds = new Set(Object.values(skillRate.chars || {}).map(v => Number(v.id)).filter(Boolean))
 
 // 专武：CodeName 形如 Weapon_S_<char_id>，属精确映射
 const sigWeapon = new Map()
@@ -108,10 +111,14 @@ const presets = {}
   }
 }
 
-// 1) 每个可用代理人都有预设
+// 1) 每个已有角色技能/伤害数据的可用代理人都有人工策展预设。
+// 上游地图会先于角色伤害规则收录新角色；这些角色在下游尚无倍率/最优配装依据，
+// 暂不生成猜测出来的「极限」预设，待其公开角色规则同步后再加入门禁。
 const presetNames = new Set(Object.keys(presets))
+const awaitingRules = []
 for (const c of agents) {
-  if (!presetNames.has(c.name)) problems.push(`缺少预设：${c.name}（id=${c.id}，${c.Rarity}）`)
+  if (modeledIds.has(c.id) && !presetNames.has(c.name)) problems.push(`缺少预设：${c.name}（id=${c.id}，${c.Rarity}）`)
+  else if (!modeledIds.has(c.id) && !presetNames.has(c.name)) awaitingRules.push(c.name)
 }
 // 2) 预设里没有多余角色 / id 对得上
 for (const [name, p] of Object.entries(presets)) {
@@ -155,10 +162,11 @@ for (const [name, p] of Object.entries(presets)) {
   }
 }
 
-console.log(`极限面板预设：${Object.keys(presets).length} 个角色 / 可用代理人 ${agents.length} 个`)
+console.log(`极限面板预设：${Object.keys(presets).length} 个角色 / 已发布伤害规则 ${modeledIds.size} 个 / 可用代理人 ${agents.length} 个`)
+if (awaitingRules.length) console.log(`尚无上游技能/伤害规则，暂不伪造极限配装：${awaitingRules.join('、')}`)
 if (problems.length) {
   console.error(`\n极限面板预设检查未通过（${problems.length} 项）：`)
   for (const p of problems) console.error(`  ✗ ${p}`)
   process.exit(1)
 }
-console.log('极限面板预设检查通过：角色齐全、音擎为专武、主词条 4/5/6 完整、副词条每盘 9 档')
+console.log('极限面板预设检查通过：已建模角色的音擎/主词条/副词条布局有效')
