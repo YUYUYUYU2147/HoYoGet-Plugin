@@ -55,6 +55,12 @@ VERSION="$(node tools/ci/release.mjs version)"
 BRANCH="release/${VERSION}"
 log "版本 v${VERSION} 分支 ${BRANCH}"
 
+# 一天一版：当天版本 tag 已存在则说明今天已发布过，跳过（避免同版本重复 CHANGELOG/tag 冲突）
+if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
+  log "v${VERSION} 已发布（tag 已存在），今日跳过"
+  exit 0
+fi
+
 SUMMARY_FILE="$(mktemp)"
 export RELEASE_SUMMARY_FILE="$SUMMARY_FILE"
 node tools/ci/release.mjs prepare
@@ -105,7 +111,7 @@ fi
 if printf '%s' "$EXIST" | grep -Eq '^[0-9]+$'; then
   PR_ID="$(curl -s -u "$AUTH" "${API}/pulls/${EXIST}" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{console.log(JSON.parse(s).node_id||"")}catch{console.log("")}})')"
   if [ -n "$PR_ID" ]; then
-    GQL="{\"query\":\"mutation($id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:$id,mergeMethod:SQUASH}){pullRequest{number}}}\",\"variables\":{\"id\":\"$PR_ID\"}}"
+    GQL="{\"query\":\"mutation(\\$id:ID!){enablePullRequestAutoMerge(input:{pullRequestId:\\$id,mergeMethod:SQUASH}){pullRequest{number}}}\",\"variables\":{\"id\":\"$PR_ID\"}}"
     R="$(curl -s -u "$AUTH" -X POST https://api.github.com/graphql -H 'Content-Type: application/json' -d "$GQL" \
       | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const j=JSON.parse(s);console.log(j.errors?("ERR:"+JSON.stringify(j.errors).slice(0,140)):("auto-merge on #"+(j.data?.enablePullRequestAutoMerge?.pullRequest?.number||"?")))}catch{console.log("")}})')"
     log "$R"
