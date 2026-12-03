@@ -18,7 +18,7 @@
  * mysapi.js。**若未安装 ZZZ-Plugin，图标会取不到，面板仍能出（只是没图）**，
  * 已在运行时做降级处理。
  *
- * 用法：node tools/extract_zzz_item_stat.mjs
+ * 用法：node tools/extract_zzz_item_stat.mjs [--zzz-root <ZZZ-Plugin checkout>]
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -26,8 +26,10 @@ import { fileURLToPath } from 'node:url'
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const OUT = path.join(ROOT, 'system', 'default', 'zzz_item_stat.json')
+const rootArg = process.argv.indexOf('--zzz-root')
+const rootOption = rootArg >= 0 ? process.argv[rootArg + 1] : ''
 
-const ZZZ = [
+const ZZZ = (rootOption || process.env.ZZZ_PLUGIN_ROOT) ? path.resolve(rootOption || process.env.ZZZ_PLUGIN_ROOT) : [
   path.join(process.cwd(), 'plugins', 'ZZZ-Plugin'),
   path.join(ROOT, '..', 'ZZZ-Plugin'),
 ].find(p => fs.existsSync(path.join(p, 'resources', 'map', 'WeaponId2Data.json')))

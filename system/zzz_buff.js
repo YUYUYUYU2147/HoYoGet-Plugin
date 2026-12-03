@@ -11,10 +11,9 @@
  *   易伤区 = 1 + Σ 元素匹配的「易伤」
  *   防御区 = 基础防御 / (基础防御 × (1 - 穿透率 - 增益穿透率) - 穿透值 - 增益穿透值)
  *
- * 未建模（面板不显示、避免给出「看着很准其实偏了」的数字）：
- *   技能自身的倍率类增益（如「对XX目标增伤50%」）、需要敌人状态触发的增益、
- *   value 为函数的增益（静态不可知）、失衡易伤、异常专属乘区。
- *   这些在返回值 notes 里说明，由面板显示。
+ * 已处理通用的攻击力/技能倍率、暴击/增伤/易伤、防御穿透、失衡易伤、异常与贯穿增益。
+ * 仍未建模的部分包括：角色规则中的自定义函数、需要队友/敌人战斗状态判断的 Buff，
+ * 以及不能从静态表可靠还原的条件逻辑。它们不会标成已计入。
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -58,19 +57,25 @@ const cleanName = name => String(name || '').replace(/[\s「」·・\-]/g, '')
  * 所以判定方式是「技能代号是否以某个 range 码开头」。range 里含 '' 表示不限招式。
  */
 function inRange(buff, key) {
-  if (!buff.range || !buff.range.length) return true
   const k = String(key || '').toUpperCase()
-  return buff.range.some(r => {
+  if (buff.exclude?.some(r => String(r).toUpperCase() === k)) return false
+  if (buff.include?.some(r => String(r).toUpperCase() === k)) return true
+  if (buff.include?.length && !buff.range?.length) return false
+  if (!buff.range || !buff.range.length) return true
+  const matched = buff.range.some(r => {
     const c = String(r || '').toUpperCase()
     return c === '' || (!!c && k.startsWith(c))
   })
+  if (matched) return true
+  return (buff.redirect || []).some(redirect => buff.range.some(range => String(redirect).toUpperCase().startsWith(String(range || '').toUpperCase())))
 }
 
 /** 元素匹配：带 element 的增益只对同属性角色生效 */
 function elementOk(buff, element) {
   if (!buff.element) return true
   if (!element) return false
-  return String(buff.element).toLowerCase() === String(element).toLowerCase()
+  const elems = Array.isArray(buff.element) ? buff.element : [buff.element]
+  return elems.some(value => String(value).toLowerCase() === String(element).toLowerCase())
 }
 
 /**
@@ -103,12 +108,36 @@ function valueOf(buff, ctx) {
     return num(v[idx - 1])
   }
   if (v && typeof v === 'object' && v.dyn) {
+    if (v.dyn === 'hp10') {
+      const hp = Number.parseFloat(ctx.baseProps?.hpmax?.final || ctx.baseProps?.hpmax?.base)
+      return hp > 0 ? Math.trunc(hp * .1) : 0
+    }
     const levels = ctx.charBuffLevels?.[v.dyn]
     if (!Array.isArray(levels)) return 0
     const lv = Math.min(levels.length, Math.max(1, Number(ctx.dynLevel) || 1))
     return num(levels[lv - 1])
   }
   return 0
+}
+
+const RATIO_BASE = {
+  '生命值': 'hpmax', '防御力': 'def', '攻击力': 'attack',
+  '冲击力': 'breakstun', '异常掌控': 'elementabnormalpower',
+}
+function resolveRatio(value, buff, ctx) {
+  const baseKey = RATIO_BASE[buff.type]
+  if (!baseKey || !value || Math.abs(value) >= 1) return value
+  const baseProp = ctx.baseProps?.[baseKey]
+  const base = Number.parseFloat(buff.percentBase === 'initial'
+    ? (baseProp?.final || baseProp?.base)
+    : (baseProp?.base || baseProp?.final))
+  return base > 0 ? value * base : value
+}
+function resolvedValue(buff, ctx) {
+  const value = resolveRatio(valueOf(buff, ctx), buff, ctx)
+  if (typeof buff.max !== 'number') return value
+  const cap = resolveRatio(valueOf({ ...buff, value: buff.max, max: undefined }, ctx), buff, ctx)
+  return Math.min(value, cap)
 }
 
 /**
@@ -130,6 +159,12 @@ export function getBuffAreas(ctx = {}) {
   const zero = {
     boost: 1, vulnerability: 1, critRateAdd: 0, critdmgAdd: 0,
     penRatioAdd: 0, penValueAdd: 0, resIgnoreAdd: 0, defIgnoreAdd: 0,
+    stunVulnerabilityAdd: 0, anomalyProficiencyAdd: 0, anomalyBoost: 1,
+    anomalyCritRateAdd: 0, anomalyCritdmgAdd: 0, anomalyDurationAdd: 0,
+    penetrationAdd: 0, sheerBoost: 1,
+    sharpdmgAdd: 0, sharpeningAdd: 0,
+    attackAdd: 0, multiplierAdd: 0, impactAdd: 0,
+    hpAdd: 0, defenceAdd: 0, anomalyMasteryAdd: 0,
     applied: [], missing: [],
   }
   const table = loadTable()
@@ -141,15 +176,12 @@ export function getBuffAreas(ctx = {}) {
     || (ctx.charFull && chars[ctx.charFull])
     || Object.entries(chars).find(([k]) => cleanName(k) === target)?.[1]
     || Object.entries(chars).find(([k]) => target && (cleanName(k).includes(target) || target.includes(cleanName(k))))?.[1]
-  if (!char) {
-    return { ...zero, missing: [`该角色（${ctx.charName || '未知'}）未收录增益数据`] }
-  }
-
-  const full = { ...ctx, charBuffLevels: char.levels || {} }
+  if (!char) zero.missing.push(`该角色（${ctx.charName || '未知'}）未收录角色专属增益数据`)
+  const full = { ...ctx, charBuffLevels: char?.levels || {} }
   const candidates = []
 
   // 1) 额外能力：默认拥有，不需条件
-  for (const b of char.illum || []) candidates.push({ ...b, src: '额外能力', name: b.name || '额外能力' })
+  for (const b of char?.illum || []) candidates.push({ ...b, src: '额外能力', name: b.name || '额外能力' })
 
   // 2) 音擎：按精炼档位取值
   let w = null
@@ -185,21 +217,40 @@ export function getBuffAreas(ctx = {}) {
   }
 
   // 4) 核心被动
-  for (const b of char.core || []) candidates.push({ ...b, src: '核心被动' })
+  for (const b of char?.core || []) candidates.push({ ...b, src: '核心被动' })
 
   // 5) 影画：按持有影数过滤（rank 未知时全部不计）
-  for (const b of char.mindscape || []) candidates.push({ ...b, src: '影画' })
+  for (const b of char?.mindscape || []) candidates.push({ ...b, src: '影画' })
+
+  // Upstream marks effects which cannot stack; keep the strongest same-name/type effect.
+  const stackableCandidates = []
+  const nonStackable = new Map()
+  const eligibleCandidates = candidates.filter(b =>
+    (typeof b.profession !== 'number' || Number(ctx.profession) === b.profession)
+    && (typeof b.profession !== 'string' || String(ctx.professionName || '') === b.profession)
+    && !(b.src === '音擎' && Number(ctx.weaponProfession) > 0 && Number(ctx.profession) > 0
+      && Number(ctx.weaponProfession) !== Number(ctx.profession))
+    && rankOk(b, ctx.rank)
+    && inRange(b, ctx.key)
+    && elementOk(b, ctx.element))
+  for (const b of eligibleCandidates) {
+    const value = resolvedValue(b, full)
+    if (b.stackable !== false) { stackableCandidates.push(b); continue }
+    const id = `${b.name || ''}|${b.type}`
+    const prev = nonStackable.get(id)
+    if (!prev || Math.abs(value) > Math.abs(prev.value)) nonStackable.set(id, { buff: b, value })
+  }
+  stackableCandidates.push(...[...nonStackable.values()].map(row => row.buff))
 
   const out = { ...zero }
-  for (const b of candidates) {
-    if (!rankOk(b, ctx.rank)) continue
-    if (!inRange(b, ctx.key)) continue
-    if (!elementOk(b, ctx.element)) continue
-    const v = valueOf(b, full)
+  for (const b of stackableCandidates) {
+    const v = resolvedValue(b, full)
     if (!v) continue
-    const item = { name: b.name || `${b.src}${b.type}`, src: b.src, type: b.type, value: v }
+    let appliedValue = v
     let used = true
     switch (b.type) {
+      case '攻击力': out.attackAdd += appliedValue; break
+      case '倍率': out.multiplierAdd += v; break
       case '增伤': out.boost += v; break
       case '易伤': out.vulnerability += v; break
       case '暴击率': out.critRateAdd += v; break
@@ -208,11 +259,23 @@ export function getBuffAreas(ctx = {}) {
       case '穿透值': out.penValueAdd += v; break
       case '无视抗性': out.resIgnoreAdd += v; break
       case '无视防御': out.defIgnoreAdd += v; break
-      // 其余增益类型（攻击力/异常增伤/失衡易伤/倍率等）不进伤害乘区，
-      // 不要放进 applied —— 面板会把它显示成「已计入」，实际没算。
+      case '失衡易伤': out.stunVulnerabilityAdd += v; break
+      case '异常精通': out.anomalyProficiencyAdd += v; break
+      case '异常增伤': out.anomalyBoost += v; break
+      case '异常暴击率': out.anomalyCritRateAdd += v; break
+      case '异常暴击伤害': out.anomalyCritdmgAdd += v; break
+      case '异常持续时间': out.anomalyDurationAdd += v; break
+      case '贯穿力': out.penetrationAdd += v; break
+      case '贯穿增伤': out.sheerBoost += v; break
+      case '锐暴伤害': out.sharpdmgAdd += v; break
+      case '锐化增伤': out.sharpeningAdd += v; break
+      case '冲击力': out.impactAdd += appliedValue; break
+      case '生命值': out.hpAdd += appliedValue; break
+      case '防御力': out.defenceAdd += appliedValue; break
+      case '异常掌控': out.anomalyMasteryAdd += appliedValue; break
       default: used = false; break
     }
-    if (used) out.applied.push(item)
+    if (used) out.applied.push({ name: b.name || `${b.src}${b.type}`, src: b.src, type: b.type, value: appliedValue })
   }
   out.missing = [...new Set(out.missing)]
   return out

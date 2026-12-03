@@ -15,7 +15,7 @@
       <div class="hd-left">
         <div class="hd-name"><span class="rarity {{c.rarity}}"></span>{{c.full_name_mi18n}}</div>
         <div class="hd-meta">
-          Lv.{{c.level}} · {{c.element_cn}} · {{c.profession}} · 影{{c.rank}} · 攻击力 {{cur.calc.atk}}
+          Lv.{{c.level}} · {{c.element_cn}} · {{c.profession}} · 影{{c.rank}} · {{if cur.kind === 'sharp'}}防御力{{else}}攻击力{{/if}} {{cur.calc.atk}}
           {{if c.weapon}} · {{c.weapon.name}} 精炼{{c.weapon.refine}}{{/if}}
         </div>
       </div>
@@ -28,14 +28,14 @@
         <tr>
           <th class="n">#</th>
           <th class="n">技能</th>
-          <th class="r">等效倍率</th>
+          <th class="r">{{if c.damage.isWanzhou}}防御倍率{{else}}等效倍率{{/if}}</th>
           <th class="r">期望</th>
-          <th class="r">暴击</th>
+          <th class="r">{{if c.damage.isWanzhou}}最高锐暴{{else}}暴击{{/if}}</th>
         </tr>
         {{each skills s, i}}
         <tr class="{{i === curIndex ? 'cur' : ''}}">
           <td class="n idx">{{i + 1}}</td>
-          <td class="n">{{s.name}} <i>Lv{{s.level}}</i>{{if s.adds.length}}<u>多段</u>{{/if}}</td>
+          <td class="n">{{s.name}}{{if s.kind === 'anomaly'}} <i>异常结算</i>{{else if s.kind === 'sheer'}} <i>贯穿伤害</i>{{else}} <i>Lv{{s.level}}</i>{{/if}}{{if s.adds.length}}<u>多段</u>{{/if}}</td>
           <td class="r">{{s.totalRate}}</td>
           <td class="r">{{s.expect}}</td>
           <td class="r">{{s.crit}}</td>
@@ -50,7 +50,10 @@
       <div class="step">
         <div class="st-t">① 基础区</div>
         <div class="st-b">
-          等效倍率 <b>{{cur.totalRate}}</b> × 攻击力 <b>{{cur.calc.atk}}</b> = <b class="hl">{{cur.calc.base}}</b>
+          {{if cur.kind === 'sharp'}}防御力 <b>{{cur.calc.defense}}</b> × 招式倍率 <b>{{cur.totalRate}}</b> = <b class="hl">{{cur.calc.base}}</b>
+          {{else if cur.kind === 'anomaly'}}攻击力 <b>{{cur.calc.atk}}</b> × 异常倍率 <b>{{cur.calc.rate}}</b> = <b class="hl">{{cur.calc.base}}</b>（{{cur.calc.ticks}} 次，持续 {{cur.calc.duration}} 秒）
+          {{else if cur.kind === 'sheer'}}贯穿力 <b>{{cur.calc.penetration}}</b> × 等效倍率 <b>{{cur.calc.rate}}</b> = <b class="hl">{{cur.calc.base}}</b>
+          {{else}}等效倍率 <b>{{cur.totalRate}}</b> × 攻击力 <b>{{cur.calc.atk}}</b> = <b class="hl">{{cur.calc.base}}</b>{{/if}}
           {{if cur.parts.length > 1}}
           <span class="note">（等效倍率含多段追加，见下方分段拆解）</span>
           {{/if}}
@@ -61,6 +64,28 @@
         <div class="st-t">② 乘区</div>
         <table class="tbl area">
           <tr><th class="n">乘区</th><th class="r">数值</th><th class="n">计算公式</th></tr>
+          {{if cur.kind === 'sharp'}}
+          <tr><td class="n">暴击率</td><td class="r">{{cur.calc.sharpCritRate}}%</td><td class="n fx">面板 {{cur.calc.panelCritRate}}% + 暴伤转换 {{cur.calc.critConversion}}% + 极昼 {{cur.calc.coreCrit}}% + 专武 {{cur.calc.weaponCrit}}%</td></tr>
+          <tr><td class="n">锐暴伤害</td><td class="r">{{cur.calc.sharpDamage}}%</td><td class="n fx">面板锐暴伤害 + 额外能力25%</td></tr>
+          <tr><td class="n">锐暴期望系数</td><td class="r">{{cur.calc.sharpExpectation}}</td><td class="n fx">1 − 首次暴击率 + 首次暴击率 × (1 + 锐暴伤害) × (1 + 二段锐暴概率 × 锐暴伤害)</td></tr>
+          <tr><td class="n">二段锐暴概率</td><td class="r">{{cur.calc.secondSharpRate}}%</td><td class="n fx">max(暴击率 − 100%, 0)</td></tr>
+          <tr><td class="n">增伤区</td><td class="r">{{cur.calc.boost}}</td><td class="n fx">{{cur.calc.boostFormula}}</td></tr>
+          <tr><td class="n">易伤区</td><td class="r">{{cur.calc.vulnerability}}</td><td class="n fx">1 + Σ 易伤</td></tr>
+          <tr><td class="n">抗性区</td><td class="r">{{cur.calc.resistance}}</td><td class="n fx">目标抗性 0 − 无视抗性</td></tr>
+          <tr><td class="n">防御区</td><td class="r">{{cur.calc.defence}}</td><td class="n fx">{{cur.calc.enemyLevel}}级敌人，按当前防御与无视防御计算</td></tr>
+          <tr><td class="n">失衡易伤区</td><td class="r">{{cur.calc.stun}}</td><td class="n fx">目标未失衡</td></tr>
+          <tr><td class="n">锐化增伤区</td><td class="r">{{cur.calc.sharpening}}</td><td class="n fx">1 + Σ 锐化增伤（含专武灼息）</td></tr>
+          {{else if cur.kind === 'anomaly'}}
+          {{if cur.calc.critRate > 0}}<tr><td class="n">异常暴击区</td><td class="r">{{cur.calc.critArea}}</td><td class="n fx">{{cur.calc.critFormula}}</td></tr>{{/if}}
+          <tr><td class="n">增伤区</td><td class="r">{{cur.calc.boost}}</td><td class="n fx">1 + Σ 增伤</td></tr>
+          <tr><td class="n">易伤区</td><td class="r">{{cur.calc.vulnerability}}</td><td class="n fx">1 + Σ 易伤</td></tr>
+          <tr><td class="n">抗性区</td><td class="r">{{cur.calc.resistance}}</td><td class="n fx">按敌人有弱点估算</td></tr>
+          <tr><td class="n">防御区</td><td class="r">{{cur.calc.defArea}}</td><td class="n fx">敌方防御公式</td></tr>
+          <tr><td class="n">失衡易伤区</td><td class="r">{{cur.calc.stun}}</td><td class="n fx">默认未失衡，不额外加成</td></tr>
+          <tr><td class="n">异常精通区</td><td class="r">{{cur.calc.proficiencyArea}}</td><td class="n fx">{{cur.calc.anomalyProficiency}} ÷ 100</td></tr>
+          <tr><td class="n">等级区</td><td class="r">{{cur.calc.levelArea}}</td><td class="n fx">1 + (角色等级 − 1) ÷ 59</td></tr>
+          <tr><td class="n">异常增伤区</td><td class="r">{{cur.calc.anomalyBoost}}</td><td class="n fx">1 + Σ 异常增伤</td></tr>
+          {{else}}
           <tr>
             <td class="n">暴击区</td>
             <td class="r">{{cur.calc.critArea}}</td>
@@ -88,6 +113,9 @@
               <span class="dim">敌方基础防御 {{cur.calc.enemyBase}}{{if cur.calc.defIgnore}}、无视防御 {{cur.calc.defIgnore}}{{/if}}，穿透率 {{cur.calc.penRatio}}、穿透值 {{cur.calc.penValue}} → 有效防御 {{cur.calc.effDef}}</span>
             </td>
           </tr>
+          <tr><td class="n">失衡易伤区</td><td class="r">{{cur.calc.stun}}</td><td class="n fx">默认按未失衡计算；仅计入明确生效的失衡增益</td></tr>
+          {{if cur.kind === 'sheer'}}<tr><td class="n">贯穿增伤区</td><td class="r">{{cur.calc.sheerBoost}}</td><td class="n fx">贯穿伤害专属乘区</td></tr>{{/if}}
+          {{/if}}
         </table>
       </div>
 
@@ -96,15 +124,19 @@
         <div class="st-b">
           <div class="res">
             期望伤害
-            <span class="fx">{{cur.calc.base}} × {{cur.calc.critArea}} × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.defArea}}</span>
+            {{if cur.kind === 'sharp'}}
+            <span class="fx">主招 {{cur.calc.mainFormula}} × 锐暴期望 {{cur.calc.mainSharpExpectation}}{{if cur.calc.mutilationExpected}}；毁伤 {{cur.calc.mutilationFormula}} × 锐暴期望 {{cur.calc.mutilationSharpExpectation}}{{/if}}{{if cur.calc.settlement}}；烬灭 {{cur.calc.cinderAmount}} × {{cur.calc.cinderRepeat}}{{/if}}</span>
             = <b class="hl">{{cur.calc.expect}}</b>
+            {{else}}
+            <span class="fx">{{if cur.kind === 'anomaly'}}{{cur.calc.base}} × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.defArea}} × {{cur.calc.stun}} × {{cur.calc.proficiencyArea}} × {{cur.calc.levelArea}} × {{cur.calc.anomalyBoost}} × {{cur.calc.critArea}}{{else if cur.kind === 'sheer'}}{{cur.calc.base}} × {{cur.calc.critArea}} × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.stun}} × {{cur.calc.sheerBoost}}{{else}}{{cur.calc.base}} × {{cur.calc.critArea}} × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.defArea}} × {{cur.calc.stun}}{{/if}}</span>
+            = <b class="hl">{{cur.calc.expect}}</b>{{/if}}
           </div>
           <div class="res">
-            暴击伤害
-            <span class="fx">{{cur.calc.base}} × (1 + {{cur.calc.critdmg}}) × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.defArea}}</span>
-            = <b class="hl gold">{{cur.calc.crit}}</b>
+            {{if cur.kind === 'sharp'}}最高锐暴结果 <span class="fx">主招 {{cur.calc.mainFormula}} × 最高锐暴 {{cur.calc.mainSharpHighest}}{{if cur.calc.mutilationHighest}}；毁伤 {{cur.calc.mutilationFormula}} × 最高锐暴 {{cur.calc.mutilationSharpHighest}}{{/if}}{{if cur.calc.settlementHighest}}；烬灭 {{cur.calc.cinderHighest}} × {{cur.calc.cinderRepeat}}{{/if}}</span> = <b class="hl gold">{{cur.calc.crit}}</b>
+            {{else if cur.calc.crit === null}}暴击伤害 <span class="fx">该异常没有异常暴击属性</span> = <b class="hl gold">—</b>
+            {{else}}暴击伤害 <span class="fx">{{if cur.kind === 'anomaly'}}{{cur.calc.base}} × (1 + {{cur.calc.critdmg}}) × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.defArea}} × {{cur.calc.stun}} × {{cur.calc.proficiencyArea}} × {{cur.calc.levelArea}} × {{cur.calc.anomalyBoost}}{{else}}{{cur.calc.base}} × (1 + {{cur.calc.critdmg}}) × {{cur.calc.boost}} × {{cur.calc.vulnerability}} × {{cur.calc.resistance}} × {{cur.calc.defArea}} × {{cur.calc.stun}}{{if cur.kind === 'sheer'}} × {{cur.calc.sheerBoost}}{{/if}}{{/if}}</span> = <b class="hl gold">{{cur.calc.crit}}</b>{{/if}}
           </div>
-          <div class="dim tiny">暴击列按必暴击算，不含暴击率；期望列是 1+暴击率×暴伤 的期望值</div>
+          <div class="dim tiny">{{if cur.kind === 'sharp'}}锐暴伤害不使用普通暴伤；首次暴击后按超100%暴击率进行二段锐暴判定。烬灭按本招积攒量结算，不含历史烬痕。{{else if cur.kind === 'anomaly'}}异常伤害使用异常精通/等级/异常增伤专属乘区{{else}}暴击列按必暴击算，不含暴击率；期望列是 1+暴击率×暴伤 的期望值{{/if}}</div>
         </div>
       </div>
     </div>
