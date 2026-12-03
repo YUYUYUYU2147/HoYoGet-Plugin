@@ -20,7 +20,7 @@ header {
   justify-content: space-between;
   gap: 16px;
   padding: 12px 20px;
-  background: var(--g-card, #fff);
+  background: var(--g-bg-card, #fff);
   border-bottom: 1px solid var(--g-border, #e3e8ef);
 }
 
