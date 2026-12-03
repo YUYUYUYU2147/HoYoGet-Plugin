@@ -1,0 +1,76 @@
+name: "release: tag"
+
+# 发布 PR 被 squash 合并进默认分支后触发：校验安全条件 → 打 v<version> tag → 创建 GitHub Release。
+# 安全条件（任一不满足即跳过，不阻断普通提交）：
+#   · 当前 commit 是发布合并（来自 release/* 分支的 squash，或提交信息含 chore(release)）
+#   · package.json 的 version 符合日期版本 <YYYY.M.D> 且与已有 tag 不同
+#   · CHANGELOG.md 中存在 v<version> 段落
+#   · 版本号只允许数字与点（防注入 tag 名）
+on:
+  push:
+    branches: [v3]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: 读取版本与安全校验
+        id: check
+        run: |
+          set -euo pipefail
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION"
+          # 仅允许 <数字>.<数字>.<数字>（日期版本），拒绝任何其它字符
+          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "版本号格式非法：$VERSION，跳过发布"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # 是否已是发布提交：优先看是否来自 release 分支的 squash/或 chore(release) 提交
+          MSG=$(git log -1 --pretty=%B)
+          if ! git branch -r --contains HEAD 2>/dev/null | grep -q 'release/' \
+             && ! printf '%s' "$MSG" | grep -Eq 'chore\(release\)|\bv[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "非发布合并提交，跳过"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # tag 是否已存在
+          if git rev-parse "v$VERSION" >/dev/null 2>&1; then
+            echo "tag v$VERSION 已存在，跳过"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # CHANGELOG 是否包含该版本段
+          if ! grep -q "v$VERSION" CHANGELOG.md; then
+            echo "CHANGELOG 缺少 v$VERSION 段落，跳过"; echo "ok=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "ok=true" >> "$GITHUB_OUTPUT"
+
+      - name: 打 tag 并创建 Release
+        if: steps.check.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 提取 CHANGELOG 中 v<version> 段落作为 Release 说明
+          NOTES=$(awk -v ver="v${VERSION}" '
+            $0 ~ "^## "ver"$" {f=1; next}
+            f && /^## /{exit}
+            f{print}
+          ' CHANGELOG.md)
+          [ -n "$NOTES" ] || NOTES="发布 v${VERSION}"
+          git tag -a "v${VERSION}" -m "v${VERSION}"
+          git push origin "v${VERSION}"
+          printf '%s' "$NOTES" > /tmp/release-notes.md
+          gh release create "v${VERSION}" \
+            --title "v${VERSION}" \
+            --notes-file /tmp/release-notes.md
