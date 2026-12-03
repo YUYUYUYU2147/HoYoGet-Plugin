@@ -1,0 +1,166 @@
+#!/usr/bin/env node
+/**
+ * 自动发布辅助脚本。
+ *
+ * 用法（在仓库根执行）：
+ *   node tools/ci/release.mjs prepare   # 收集自上个 tag 以来的提交，按 Conventional
+ *                                       # Commits 分类生成 CHANGELOG 段落，计算日期版本号，
+ *                                       # 写回 CHANGELOG.md 与 package.json（供发布 PR 使用）
+ *   node tools/ci/release.mjs version   # 仅打印本次日期版本号，如 2026.12.4
+ *   node tools/ci/release.mjs changes   # 仅打印将被写入 CHANGELOG 的段落（预览）
+ *
+ * 版本号采用「日期版本」：v<YYYY.M.D>（UTC 日期）。发布 PR 合并后由 workflow 打同名 tag。
+ *
+ * Conventional Commits 分类：
+ *   feat → 新功能 / fix → 修复 / perf → 性能 / refactor → 重构
+ *   docs → 文档 / test → 测试 / build → 构建 / ci → 持续集成
+ *   style → 样式 / chore → 杂项 / revert → 回滚
+ * 其它不匹配的归入「其它」。
+ */
+import fs from 'node:fs'
+import path from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..')
+const CHANGELOG = path.join(ROOT, 'CHANGELOG.md')
+const PKG = path.join(ROOT, 'package.json')
+
+const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
+
+/** 今天的日期版本号：v<YYYY.M.D>（UTC，避免跨时区抖动） */
+function dateVersion(now = new Date()) {
+  const y = now.getUTCFullYear()
+  const m = now.getUTCMonth() + 1
+  const d = now.getUTCDate()
+  return `${y}.${m}.${d}`
+}
+
+/** 上一个 tag（不存在则返回空串，表示首次发布） */
+function lastTag() {
+  try {
+    const out = git(['tag', '--sort=-creatordate'])
+    return out ? out.split('\n')[0] : ''
+  } catch {
+    return ''
+  }
+}
+
+/** 自上个 tag 以来的提交（hash ⇥ subject），首次发布则取最近 100 条 */
+function collectCommits() {
+  const range = lastTag() ? `${lastTag()}..HEAD` : 'HEAD'
+  const args = ['log', '--no-merges', '--format=%H%x1f%s']
+  if (!lastTag()) args.push('-n', '100')
+  args.push(range)
+  const out = git(args)
+  if (!out) return []
+  return out.split('\n').filter(Boolean).map((line) => {
+    const [hash, subject] = line.split('\x1f')
+    return { hash, subject: subject || '' }
+  })
+}
+
+// Conventional Commits：type(scope)!: desc
+const CC_RE = /^([a-z]+)(?:\(([^)]+)\))?(!)?:\s*(.+)$/i
+
+const TYPE_LABEL = {
+  feat: '新功能', fix: '修复', perf: '性能', refactor: '重构',
+  docs: '文档', test: '测试', build: '构建', ci: '持续集成',
+  style: '样式', chore: '杂项', revert: '回滚',
+}
+// 分类在 CHANGELOG 里的展示顺序（feat/fix 优先）
+const TYPE_ORDER = ['feat', 'fix', 'perf', 'refactor', 'docs', 'test', 'build', 'ci', 'style', 'chore', 'revert', 'other']
+
+function classify(commits) {
+  const buckets = new Map()
+  for (const c of commits) {
+    // 去掉标题开头的 emoji / 符号（如「🐛 fix(攻略): …」），再按 CC 解析
+    const cleaned = c.subject.replace(/^[^\p{L}\p{N}]+/u, '').trim()
+    const m = cleaned.match(CC_RE)
+    const type = m ? m[1].toLowerCase() : 'other'
+    const scope = m?.[2] || ''
+    const breaking = !!m?.[3]
+    const desc = m ? m[4] : cleaned
+    const t = TYPE_LABEL[type] ? type : 'other'
+    if (!buckets.has(t)) buckets.set(t, [])
+    buckets.get(t).push({ scope, desc, breaking, short: c.hash.slice(0, 7) })
+  }
+  return buckets
+}
+
+function buildChangelogSection(version, commits) {
+  const buckets = classify(commits)
+  const lines = [`## v${version}`, '']
+  const date = version.split('.').join('-')
+  const pad = (n) => String(n).padStart(2, '0')
+  const [y, m, d] = version.split('.').map(Number)
+  lines.push(`更新日期 ${y}-${pad(m)}-${pad(d)}`, '')
+  if (!commits.length) {
+    lines.push('本次无新增提交。', '')
+    return lines.join('\n')
+  }
+  for (const type of TYPE_ORDER) {
+    const items = buckets.get(type)
+    if (!items || !items.length) continue
+    const label = type === 'other' ? '其它' : TYPE_LABEL[type]
+    lines.push(`### ${label}`, '')
+    for (const it of items) {
+      const scope = it.scope ? `**${it.scope}**：` : ''
+      const bang = it.breaking ? '**（破坏性变更）** ' : ''
+      lines.push(`- ${bang}${scope}${it.desc}（${it.short}）`)
+    }
+    lines.push('')
+  }
+  return lines.join('\n')
+}
+
+function writePrepare(version, section) {
+  // 更新 package.json version
+  const pkg = JSON.parse(fs.readFileSync(PKG, 'utf8'))
+  pkg.version = version
+  fs.writeFileSync(PKG, JSON.stringify(pkg, null, 2) + '\n')
+
+  // 插入到「## 未发布」块之后；没有锚点则插在标题说明后
+  let md = fs.readFileSync(CHANGELOG, 'utf8')
+  const anchor = '## 未发布'
+  const idx = md.indexOf(anchor)
+  if (idx >= 0) {
+    // 跳过「## 未发布」这一行以及紧随的空行/日期行，直接插在其后
+    const afterAnchor = md.indexOf('\n', idx) + 1
+    md = md.slice(0, afterAnchor) + '\n' + section + '\n' + md.slice(afterAnchor).replace(/^\n+/, '')
+  } else {
+    // 插在文件头部说明后的第一处分节前
+    const firstH2 = md.indexOf('\n## ')
+    if (firstH2 >= 0) md = md.slice(0, firstH2 + 1) + '\n' + section + '\n' + md.slice(firstH2 + 1)
+    else md = md + '\n' + section + '\n'
+  }
+  fs.writeFileSync(CHANGELOG, md)
+}
+
+function main() {
+  const cmd = process.argv[2] || 'version'
+  const version = dateVersion()
+  if (cmd === 'version') {
+    process.stdout.write(version)
+    return
+  }
+  const commits = collectCommits()
+  const section = buildChangelogSection(version, commits)
+  if (cmd === 'changes') {
+    process.stdout.write(section)
+    return
+  }
+  if (cmd === 'prepare') {
+    writePrepare(version, section)
+    // 输出给 workflow 读取
+    if (process.env.GITHUB_OUTPUT) {
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`)
+    }
+    process.stdout.write(`prepared v${version}（${commits.length} 条提交）\n`)
+    return
+  }
+  console.error(`未知子命令：${cmd}`)
+  process.exit(1)
+}
+
+main()

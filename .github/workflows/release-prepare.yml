@@ -1,0 +1,79 @@
+name: "release: prepare"
+
+# 每天北京时间凌晨（UTC 20:00 = 北京 04:00）自动准备一个「发布 PR」：
+#   · 收集自上个 tag 以来的提交，按 Conventional Commits 分类生成 CHANGELOG 段落
+#   · 用日期版本号 v<YYYY.M.D> 改写 package.json version
+#   · 推到 release/<version> 分支并开 PR（打 autorelease 标签），开启 squash 自动合并
+# 自动合并在 required checks（见 check.yml）全部通过后才会真正执行；
+# 合并进 v3 后由 release-tag.yml 校验安全条件并打 tag、建 Release。
+on:
+  schedule:
+    - cron: '0 20 * * *' # UTC 20:00 = 北京时间 04:00
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: release-prepare
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    # 避免本 workflow 自己开的 PR 又被自身触发（防御性；其实它只在 schedule/dispatch 触发）
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # 需要完整历史与 tag
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 收集提交并生成 CHANGELOG / 版本号
+        id: gen
+        run: node tools/ci/release.mjs prepare
+
+      - name: 检查是否有实际变更
+        id: diff
+        run: |
+          if git diff --quiet -- CHANGELOG.md package.json; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 推送到 release 分支并开 / 更新 PR
+        if: steps.diff.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.gen.outputs.version }}
+        run: |
+          BRANCH="release/${VERSION}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          # 已存在同名远程分支则复用（同一天重跑）；否则新建
+          git fetch origin "$BRANCH" --depth=1 2>/dev/null || true
+          git checkout -B "$BRANCH"
+          git add CHANGELOG.md package.json
+          git commit -m "chore(release): v${VERSION}"
+          git push --force origin "$BRANCH"
+
+          # 已有同版本 PR 就不再新建
+          EXIST=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number' || true)
+          if [ -z "$EXIST" ] || [ "$EXIST" = "null" ]; then
+            gh pr create \
+              --base "${{ github.event.repository.default_branch }}" \
+              --head "$BRANCH" \
+              --title "chore(release): v${VERSION}" \
+              --body "自动发布 PR：按 Conventional Commits 汇总自上个 tag 以来的提交，版本 v${VERSION}。检查通过后自动 squash 合并并打 tag、建 Release。" || true
+            EXIST=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number')
+          fi
+
+          # 开启 squash 自动合并（等 required checks 通过后自动合并）
+          if [ -n "$EXIST" ] && [ "$EXIST" != "null" ]; then
+            gh pr merge "$EXIST" --squash --auto --delete-branch || echo "自动合并开启失败（可能缺分支保护/权限），保留 PR 待人工合并"
+          fi
