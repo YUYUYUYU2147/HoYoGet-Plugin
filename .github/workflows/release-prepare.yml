@@ -35,6 +35,8 @@ jobs:
 
       - name: 收集提交并生成 CHANGELOG / 版本号
         id: gen
+        env:
+          RELEASE_SUMMARY_FILE: ${{ runner.temp }}/release-summary.txt
         run: node tools/ci/release.mjs prepare
 
       - name: 检查是否有实际变更
@@ -51,6 +53,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.gen.outputs.version }}
+          RELEASE_SUMMARY_FILE: ${{ runner.temp }}/release-summary.txt
         run: |
           BRANCH="release/${VERSION}"
           git config user.name "github-actions[bot]"
@@ -59,7 +62,11 @@ jobs:
           git fetch origin "$BRANCH" --depth=1 2>/dev/null || true
           git checkout -B "$BRANCH"
           git add CHANGELOG.md package.json
-          git commit -m "chore(release): v${VERSION}"
+          if [ -s "$RELEASE_SUMMARY_FILE" ]; then
+            git commit -F "$RELEASE_SUMMARY_FILE"
+          else
+            git commit -m "chore(release): v${VERSION}"
+          fi
           git push --force origin "$BRANCH"
 
           # 已有同版本 PR 就不再新建
