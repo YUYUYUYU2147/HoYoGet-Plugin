@@ -156,6 +156,23 @@ function main() {
     if (process.env.GITHUB_OUTPUT) {
       fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`)
     }
+    // 生成提交正文（供 git commit -F 使用）：版本、提交数、分类统计
+    if (process.env.RELEASE_SUMMARY_FILE) {
+      const buckets = classify(commits)
+      const stat = TYPE_ORDER
+        .filter((t) => buckets.get(t)?.length)
+        .map((t) => `${t === 'other' ? '其它' : TYPE_LABEL[t]} ${buckets.get(t).length}`)
+        .join('、')
+      const body = [
+        `chore(release): v${version}`,
+        '',
+        `版本 v${version}：自上个 tag 以来共 ${commits.length} 条提交${stat ? '（' + stat + '）' : ''}。`,
+        '',
+        '本提交由发布流程自动生成：按 Conventional Commits 分类整理的 CHANGELOG，',
+        '以及 package.json 的版本号更新。合并后自动打 tag 并创建 GitHub Release。',
+      ].join('\n')
+      fs.writeFileSync(process.env.RELEASE_SUMMARY_FILE, body + '\n')
+    }
     process.stdout.write(`prepared v${version}（${commits.length} 条提交）\n`)
     return
   }
