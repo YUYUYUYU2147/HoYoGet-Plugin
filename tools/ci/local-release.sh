@@ -118,4 +118,7 @@ if printf '%s' "$EXIST" | grep -Eq '^[0-9]+$'; then
   fi
 fi
 
+# 收尾：切回默认分支，避免本地停在 release 分支上影响后续提交
+git checkout "$DEFAULT_BRANCH" --quiet 2>/dev/null || true
+
 log "完成：v${VERSION} -> ${BRANCH}，PR 已就绪，等待云端 check/合并/tag"
