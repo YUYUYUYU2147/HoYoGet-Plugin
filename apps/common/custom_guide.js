@@ -305,11 +305,76 @@ async function fetchPostImages(postId, gids, budget) {
 }
 
 // 米游社图床（阿里OSS）支持链接参数实时压缩：攻略长图原图常达十几MB，QQ协议端发不动
-// （表现为只发出第一张封面、其余全部失败）。统一转 jpg 并压画质（分辨率不变，gif 跳过保持动图）
+// （表现为只发出第一张封面、其余全部失败）。
+// - png/jpg：剥掉已有 x-oss-process，统一追加 jpg 压缩参数。
+// - webp/gif：可能是动图，不能在这转 jpg（会定格），原样保留，交给 resolveSendableImage 下载后判断。
 function compressImg(url = '') {
   if (!url || !url.includes('upload-bbs.miyoushe.com')) return url;
-  if (/\.gif($|\?)/i.test(url) || url.includes('x-oss-process')) return url;
-  return `${url}${url.includes('?') ? '&' : '?'}x-oss-process=image/resize,w_1200/quality,q_85/format,jpg`;
+  if (/\.(gif|webp)($|\?)/i.test(url)) return url;
+  const base = url.split('?')[0];
+  return `${base}?x-oss-process=image/resize,w_1200/quality,q_85/format,jpg`;
+}
+
+// 攻略里的动图（gif / 动图 webp）常达数 MB，QQ/NapCat 直接发远程动图会超时、拒收，或客户端不认 webp 动图。
+// 处理：gif / webp 下载到本地缓存——
+//   · gif 与「动图 webp」保留原文件（动画照常播放，扩展名 .gif / .webp）
+//   · 静态 webp 用 sharp 转存为 .jpg（QQ 兼容）
+// 下载失败或其它格式则原样返回远程地址。
+const ANIM_LOCAL_DIR = path.join(GUIDE_CACHE_DIR, '_gif');
+const animKey = url => {
+  let h = 2166136261;
+  for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return (h >>> 0).toString(16) + '_' + url.length;
+};
+async function resolveSendableImage(url = '') {
+  const isGif = /\.gif($|\?)/i.test(url);
+  const isWebp = /\.webp($|\?)/i.test(url);
+  if (!url || (!isGif && !isWebp) || !/^https?:/i.test(url)) return url;
+  try {
+    fs.mkdirSync(ANIM_LOCAL_DIR, { recursive: true });
+    const key = animKey(url);
+    // 命中缓存：任一扩展名存在即可复用
+    for (const ext of ['gif', 'webp', 'jpg']) {
+      const p = path.join(ANIM_LOCAL_DIR, `${key}.${ext}`);
+      if (fs.existsSync(p) && fs.statSync(p).size > 0) return p;
+    }
+    const res = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' } });
+    if (!res || !res.ok) return url;
+    const raw = Buffer.from(await res.arrayBuffer());
+    if (!raw.length) return url;
+    if (isGif) {
+      const p = path.join(ANIM_LOCAL_DIR, `${key}.gif`);
+      fs.writeFileSync(p, raw);
+      return p;
+    }
+    // webp：动图保留原样，静态转 jpg
+    try {
+      const sharp = (await import('sharp')).default;
+      const meta = await sharp(raw).metadata();
+      if ((meta.pages || 1) > 1) {
+        const p = path.join(ANIM_LOCAL_DIR, `${key}.webp`);
+        fs.writeFileSync(p, raw);
+        return p;
+      }
+      const p = path.join(ANIM_LOCAL_DIR, `${key}.jpg`);
+      await sharp(raw).resize({ width: 1200, withoutEnlargement: true }).jpeg({ quality: 85 }).toFile(p);
+      return p;
+    } catch {
+      const p = path.join(ANIM_LOCAL_DIR, `${key}.webp`);
+      fs.writeFileSync(p, raw);
+      return p;
+    }
+  } catch (err) {
+    logger.warn?.(`[HoYoGet][custom_guide] 下载动图失败，回退远程地址：${err?.message || err}`);
+    return url;
+  }
+}
+
+// 把一组图片 URL 转成可直接发送的 segment（远程 gif 先落地本地）
+async function toImageSegments(urls = []) {
+  const segs = [];
+  for (const u of urls) segs.push(segment.image(await resolveSendableImage(u)));
+  return segs;
 }
 
 function pickImages(post = {}, indexes = []) {
@@ -375,7 +440,14 @@ export class custom_guide extends plugin {
 
     // 关键词：别名命中用该游戏的正式名（如 大安比→零号·安比），否则用原名
     const keyword = matchedGames.length ? matchedGames[0].formal : roleQuery;
-    const indexes = parseIndexes(matchedGames[0]?.index);
+    /* 图片序号：优先用命中游戏的序号。若角色没在别名表里（matchedGames 为空），
+       退而取「唯一配置了序号」的那个游戏，避免像新角色没登记时序号被忽略、发全部图。 */
+    let indexSource = matchedGames[0]?.index;
+    if (!matchedGames.length) {
+      const configured = games.filter(g => parseIndexes(g.index).length);
+      if (configured.length === 1) indexSource = configured[0].index;
+    }
+    const indexes = parseIndexes(indexSource);
 
     // 候选（去重、按序尝试，首个有结果即停）：
     //  命中别名 → 各命中游戏的默认源；未命中 → 各游戏默认源；最后全局兜底源 → 代码内置 74019947
@@ -401,13 +473,18 @@ export class custom_guide extends plugin {
     const cacheGame = matchedGames[0]?.key || forced || 'gs';
     const cached = readGuideCache(cacheGame, keyword);
     if (cached && cached.images.length) {
+      // 缓存里存的是首次抓到的全部图，展示时仍按当前配置的「图片序号」裁剪，
+      // 否则改了序号或缓存是旧的全量图时会一直发全部。
+      const shown = pickImages({ images: cached.images }, indexes);
+      const picked = shown.length ? shown : cached.images;
       const msg2 = [];
       const lines = [`「${keyword}」攻略（缓存）`];
       if (cached.author) lines.push(`作者：${cached.author}`);
       if (cached.link) lines.push(`原帖：${cached.link}`);
-      msg2.push([lines.join('\n'), segment.image(cached.images[0])]);
-      for (const u of cached.images.slice(1)) msg2.push([segment.image(u)]);
-      logger.mark(`[HoYoGet][custom_guide] 命中缓存 ${cacheGame}/${keyword}，${cached.images.length} 张`);
+      const cacheSegs = await toImageSegments(picked);
+      msg2.push([lines.join('\n'), cacheSegs[0]]);
+      for (const seg of cacheSegs.slice(1)) msg2.push([seg]);
+      logger.mark(`[HoYoGet][custom_guide] 命中缓存 ${cacheGame}/${keyword}，发送 ${picked.length}/${cached.images.length} 张`);
       if (cfg.custom_guide_forward !== 'off') {
         await e.reply(await makeForwardMsg(e, msg2, `「${keyword}」攻略来啦~`));
       } else {
@@ -437,8 +514,9 @@ export class custom_guide extends plugin {
           if (post.post_id) lines.push(`原帖：${mysPostUrl(post.post_id, post.game_id, game)}`);
           // 每张图独立一个转发节点：部分适配器对「单节点多图」发送不可靠（只出第一张、其余全丢）
           // 纯图片节点也包成数组，确保适配器按节点渲染
-          msg.push([lines.join('\n'), segment.image(images[0])]);
-          for (const u of images.slice(1)) msg.push([segment.image(u)]);
+          const authorSegs = await toImageSegments(images);
+          msg.push([lines.join('\n'), authorSegs[0]]);
+          for (const seg of authorSegs.slice(1)) msg.push([seg]);
           pushed = true;
           if (msg.length >= 12) break;
         }
@@ -466,8 +544,9 @@ export class custom_guide extends plugin {
               if (!picked.length) continue;
               picked.forEach(u => seenImages.add(u));
               const lines = ['来源：观测枢', `原帖：${mysPostUrl(pid, gids, game)}`];
-              msg.push([lines.join('\n'), segment.image(picked[0])]);
-              for (const u of picked.slice(1)) msg.push([segment.image(u)]);
+              const obsSegs = await toImageSegments(picked);
+              msg.push([lines.join('\n'), obsSegs[0]]);
+              for (const seg of obsSegs.slice(1)) msg.push([seg]);
             }
           }
           // 分区关键词搜索
@@ -484,8 +563,9 @@ export class custom_guide extends plugin {
               const time = Number(post.created_at || 0);
               if (time) lines.push(`发布：${new Date(time * 1000).toLocaleString('zh-CN', { hour12: false })}${oldPostWarn(time)}`);
               lines.push(`原帖：${mysPostUrl(post.post_id, post.game_id, game)}`);
-              msg.push([lines.join('\n'), segment.image(picked[0])]);
-              for (const u of picked.slice(1)) msg.push([segment.image(u)]);
+              const walkSegs = await toImageSegments(picked);
+              msg.push([lines.join('\n'), walkSegs[0]]);
+              for (const seg of walkSegs.slice(1)) msg.push([seg]);
             }
           }
         } catch (err) {
