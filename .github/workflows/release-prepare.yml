@@ -1,6 +1,6 @@
 name: "release: prepare"
 
-# 每天北京时间凌晨（UTC 20:00 = 北京 04:00）自动准备一个「发布 PR」：
+# 每天北京时间 0 点（UTC 16:00）自动准备一个「发布 PR」：
 #   · 收集自上个 tag 以来的提交，按 Conventional Commits 分类生成 CHANGELOG 段落
 #   · 用日期版本号 v<YYYY.M.D> 改写 package.json version
 #   · 推到 release/<version> 分支并开 PR（打 autorelease 标签），开启 squash 自动合并
@@ -8,7 +8,7 @@ name: "release: prepare"
 # 合并进 v3 后由 release-tag.yml 校验安全条件并打 tag、建 Release。
 on:
   schedule:
-    - cron: '0 20 * * *' # UTC 20:00 = 北京时间 04:00
+    - cron: '0 16 * * *' # UTC 16:00 = 北京时间 00:00
   workflow_dispatch:
 
 permissions:
