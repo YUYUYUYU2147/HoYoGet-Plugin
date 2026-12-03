@@ -10,13 +10,30 @@
 # 定时：见文末 crontab 注释（北京时间 0 点）。
 set -euo pipefail
 
+# cron 环境精简，显式补 PATH / HOME，避免 git/curl/node 找不到
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin
+export HOME="${HOME:-/root}"
+
 REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$REPO_DIR"
 
 DRY=0
 [ "${1:-}" = "--dry" ] && DRY=1
 
-log() { printf '[local-release] %s\n' "$*"; }
+# 单实例锁 + 日志（cron 并发/重入保护）
+LOCK="${LOCAL_RELEASE_LOCK:-/tmp/hoyoget-local-release.lock}"
+LOG="${LOCAL_RELEASE_LOG:-$HOME/.local/state/hoyoget-local-release.log}"
+mkdir -p "$(dirname "$LOG")"
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  echo "[local-release] $(date '+%F %T') 已有实例在跑，跳过" >>"$LOG" 2>&1
+  exit 0
+fi
+if [ "$DRY" != "1" ]; then
+  exec >>"$LOG" 2>&1
+fi
+
+log() { printf '[local-release] %s %s\n' "$(date '+%F %T')" "$*"; }
 
 # 默认分支从远程读取（本仓库为 v3）
 DEFAULT_BRANCH="$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null | sed 's#^origin/##' || true)"
