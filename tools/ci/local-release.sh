@@ -14,7 +14,8 @@ set -euo pipefail
 export PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin
 export HOME="${HOME:-/root}"
 
-REPO_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+# 支持用 LOCAL_RELEASE_REPO 指定仓库（脚本被拷到 ~/.local/bin 时 $0 不指向仓库）
+REPO_DIR="${LOCAL_RELEASE_REPO:-$(cd "$(dirname "$0")/../.." && pwd)}"
 cd "$REPO_DIR"
 
 DRY=0
