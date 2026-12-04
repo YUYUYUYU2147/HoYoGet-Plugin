@@ -5,6 +5,24 @@
 
 ## 未发布
 
+## v2026.12.4
+
+更新日期 2026-12-04
+
+### 修复
+
+- **绝区零面板**：挽昼暴击率直接用米游社原值，不再自行折算（9b5aeb2）
+- **锅巴**：修复夜间模式按钮/输入框/卡片文字不可见（fc4a9db）
+
+### 持续集成
+
+- **release**：release: prepare 增加 push 触发，摆脱对定时可靠性的依赖（78de726）
+- **release**：移除本地发布脚本，发布统一交给 GitHub Actions（a1a9565）
+- **release**：local-release.sh 支持 LOCAL_RELEASE_REPO 指定仓库路径（62576b2）
+- **release**：本地发布跑完自动切回默认分支（abda4c0）
+- **release**：一天一版，当天版本 tag 已存在则跳过（faa2582）
+- **release**：本地发布脚本加 flock 锁、cron 环境与日志（fd9717c）
+
 ## v2026.12.3
 
 更新日期 2026-12-03
