@@ -8,7 +8,7 @@ name: "release: prepare"
 # 合并进 v3 后由 release-tag.yml 校验安全条件并打 tag、建 Release。
 on:
   schedule:
-    - cron: '0 16 * * *' # UTC 16:00 = 北京时间 00:00（GitHub 定时有延迟，且新 workflow 的 schedule 可能不注册）
+    - cron: '17 16 * * *' # UTC 16:17 = 北京 00:17，避开整点高峰（GitHub 整点 schedule 易被丢弃/延迟）
   push:
     branches: [v3] # autopush 每次推提交都会触发，比纯 cron 可靠；当天已发版会自动跳过
   workflow_dispatch:

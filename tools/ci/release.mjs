@@ -28,12 +28,23 @@ const PKG = path.join(ROOT, 'package.json')
 
 const git = (args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim()
 
-/** 今天的日期版本号：v<YYYY.M.D>（UTC，避免跨时区抖动） */
+/** 今天的日期版本号：v<YYYY.M.D>，按北京时间（UTC+8）算，避免凌晨（UTC 前一天）算成前一天 */
 function dateVersion(now = new Date()) {
-  const y = now.getUTCFullYear()
-  const m = now.getUTCMonth() + 1
-  const d = now.getUTCDate()
+  const bj = new Date(now.getTime() + 8 * 3600 * 1000)
+  const y = bj.getUTCFullYear()
+  const m = bj.getUTCMonth() + 1
+  const d = bj.getUTCDate()
   return `${y}.${m}.${d}`
+}
+
+/** 判断某版本 tag 是否已存在（用于当日去重：一天只发一次） */
+function tagExists(version) {
+  try {
+    git(['rev-parse', '--verify', '--quiet', `refs/tags/v${version}`])
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** 上一个 tag（不存在则返回空串，表示首次发布） */
@@ -151,10 +162,18 @@ function main() {
     return
   }
   if (cmd === 'prepare') {
+    // 当日去重：北京时间当天已有 v<日期> tag 就跳过（push 与 schedule 都触发时也只发一次）
+    if (tagExists(version)) {
+      if (process.env.GITHUB_OUTPUT) {
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nskipped=true\n`)
+      }
+      process.stdout.write(`v${version} 今日已发布（tag 已存在），跳过\n`)
+      return
+    }
     writePrepare(version, section)
     // 输出给 workflow 读取
     if (process.env.GITHUB_OUTPUT) {
-      fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`)
+      fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nskipped=false\n`)
     }
     // 生成提交正文（供 git commit -F 使用）：版本、提交数、分类统计
     if (process.env.RELEASE_SUMMARY_FILE) {
