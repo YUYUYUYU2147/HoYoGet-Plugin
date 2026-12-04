@@ -120,7 +120,9 @@ export function calcWanzhouDamage({ bp, level, avatar, getBuffAreas, calcDamageA
     const rankBoost = rank >= 4 ? .1 : 0
     const custom = {
       ...baseBuff,
-      critRateAdd: (baseBuff.critRateAdd || 0) + coreCrit + weapon.critRate + critConversion,
+      /* 暴击率直接用面板值：米游社面板已包含「暴伤转暴击」被动与核心/音擎等常驻加成，
+         这里只需叠加战斗中 buff（baseBuff.critRateAdd），不再重复加 critConversion/coreCrit/weapon.critRate。 */
+      critRateAdd: baseBuff.critRateAdd || 0,
       defIgnoreAdd: (baseBuff.defIgnoreAdd || 0) + coreDefIgnore + rankIgnore,
       resIgnoreAdd: (baseBuff.resIgnoreAdd || 0) + rankResIgnore,
       boost: (baseBuff.boost || 1) + rankBoost + weapon.fireBoost,

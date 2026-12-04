@@ -2280,19 +2280,8 @@ async function normalizeDetail(a, uid) {
   } catch (err) {
     logger.debug?.(`[HoYoGet][zzz_panel] 属性基础值推算失败：${err?.message || err}`)
   }
-  /* 挽昼（1601）被动：每 1% 初始暴击伤害提升 0.35% 初始暴击率。
-     面板展示时把暴击伤害折算进暴击率（计算模型另行处理，见 zzz_wanzhou_damage.js）。 */
-  if (String(a?.id || '') === '1601') {
-    const critRow = attr.find(r => r.key === 'crit')
-    const cdmgRow = attr.find(r => r.key === 'critdam')
-    if (critRow && cdmgRow) {
-      const cdmg = parseFloat(String(cdmgRow.final).replace(/[^\d.]/g, '')) || 0
-      const crit = parseFloat(String(critRow.final).replace(/[^\d.]/g, '')) || 0
-      const add = Math.round((cdmg * 0.35) * 10) / 10
-      critRow.final = `${Math.round((crit + add) * 10) / 10}%`
-      critRow.convert = `暴伤×0.35 +${add}%`
-    }
-  }
+  /* 属性直接采用米游社接口原值（挽昼的「暴伤转暴击」被动已由游戏/接口在内，
+     插件不再二次折算，避免与米游社面板数值对不上）。 */
   // stat_rows 保持旧字段名供雷达等内部逻辑使用，与 attr 同源
   const stat_rows = attr
 

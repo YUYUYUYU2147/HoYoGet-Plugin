@@ -77,7 +77,8 @@ test('WanZhou uses local skill levels, defense scaling, default enemy settings, 
   const q4 = result.skills.find(s => s.name.includes('重塑万象'))
   assert.ok(q4.calc.settlement > 0)
   assert.equal(q4.calc.cinderRepeat, 1)
-  assert.equal(q4.calc.firstCritRate, 100)
+  // 暴击率直接用面板值（米游社面板已含暴伤转暴击），不再叠加折算，故为 80
+  assert.equal(q4.calc.firstCritRate, 80)
   assert.ok(q4.calc.settlementHighest > 0)
   assert.ok(wanzhouCinderFactor({ key: 'q4', rank: 4, firstCinder: true }) > wanzhouCinderFactor({ key: 'q4', rank: 4 }))
 })
