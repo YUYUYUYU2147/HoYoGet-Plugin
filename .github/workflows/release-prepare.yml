@@ -30,6 +30,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # 需要完整历史与 tag
+          # 用 PAT 代替默认 GITHUB_TOKEN：bot 的 push/PR 会触发递归保护（check 变 action_required、
+          # 合并后 push 不触发后续 workflow），PAT 可让链路全自动。未配置时回退 GITHUB_TOKEN。
+          token: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
 
       - uses: actions/setup-node@v4
         with:
@@ -53,7 +56,7 @@ jobs:
       - name: 推送到 release 分支并开 / 更新 PR
         if: steps.diff.outputs.changed == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.RELEASE_TOKEN || secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.gen.outputs.version }}
           RELEASE_SUMMARY_FILE: ${{ runner.temp }}/release-summary.txt
         run: |
