@@ -186,13 +186,17 @@ export class forward_info extends plugin {
       event: 'message',
       priority: pluginPriority('forward_info', -Infinity),
       rule: [
-        { reg: "^[#*%]*(米哈游)?(崩三|崩坏三|崩坏3|原神|星铁|崩铁|星穹铁道|绝区零)?(前瞻)(信息)?$", fnc: "forwardInfo" },
+        { reg: "^[#*%!＃＊％！]*(米哈游)?(崩三|崩坏三|崩坏3|原神|星铁|崩铁|星穹铁道|绝区零)?(前瞻)(信息)?$", fnc: "forwardInfo" },
       ],
     });
   }
 
   async forwardInfo() {
-    let key = pickGame(this.e.msg);
+    /* 优先用统一前缀中间件判定的游戏（e.hoyoGetGame）：像「#前瞻信息」「*前瞻信息」这类
+       只用符号前缀时，e.msg 已被归一化成不含游戏词的「#前瞻信息」，单靠 pickGame 找不到游戏。
+       再退回从原始消息 / 归一化消息里识别游戏名。 */
+    let key = this.e.hoyoGetGame || pickGame(this.e.msg)
+      || pickGame(this.e.raw_msg || this.e.original_msg || '');
     if (!key) {
       /* 指令里没写游戏名时，按该 QQ 已绑定的游戏推断；多个游戏都有绑定则要求指明 */
       const order = ["sr", "gs", "zzz", "bh3"];
