@@ -75,8 +75,8 @@ jobs:
           if git rev-parse "v${VERSION}" >/dev/null 2>&1; then
             echo "v${VERSION} 已发布（tag 已存在），今日跳过"; exit 0
           fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "鱼鱼鱼鱼"
+          git config user.email "130297022+YUYUYUYU2147@users.noreply.github.com"
           # 已存在同名远程分支则复用（同一天重跑）；否则新建
           git fetch origin "$BRANCH" --depth=1 2>/dev/null || true
           git checkout -B "$BRANCH"
