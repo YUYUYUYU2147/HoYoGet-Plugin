@@ -10,5 +10,6 @@ export function parseBh3ValkyrieDetailCommand(message) {
   return {
     roleQuery: String(uidMatch?.[1] ?? query).trim(),
     uid: match[3] || uidMatch?.[2] || '',
+    shortcut: Boolean(match[2]),
   }
 }

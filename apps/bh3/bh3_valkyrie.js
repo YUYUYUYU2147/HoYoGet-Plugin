@@ -16,12 +16,20 @@ export class bh3_valkyrie extends plugin {
       name: '[米哈游]崩三女武神面板',
       dsc: '查询崩坏3女武神列表及武器圣痕面板',
       event: 'message',
-      priority: pluginPriority('bh3_valkyrie', -100),
+      priority: pluginPriority('bh3_valkyrie', Number.MIN_SAFE_INTEGER),
       rule: [
         { reg: BH3_VALKYRIE_LIST_RULE.source, fnc: 'valkyrieList' },
         { reg: BH3_VALKYRIE_DETAIL_RULE.source, fnc: 'valkyrieDetail' },
       ],
     })
+  }
+
+  async accept(e) {
+    const command = parseBh3ValkyrieDetailCommand(e?.msg)
+    if (!command?.shortcut) return
+    this.e = e
+    await this.valkyrieDetail(e)
+    return 'return'
   }
 
   async resolveAccount(e, uidHint = '') {
