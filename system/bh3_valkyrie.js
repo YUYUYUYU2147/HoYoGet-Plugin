@@ -4,7 +4,14 @@ const REGION_LABEL = {
   yyb01: '应用宝服', hun01: '渠道服', hun02: '渠道服',
   cn_gf01: '官服', cn_qd01: 'B服', os_usa: '美服', os_euro: '欧服', os_asia: '亚服', os_cht: '港澳台服',
 }
-const ATTRIBUTE = { 1: ['生物', 'bio'], 2: ['异能', 'psy'], 3: ['机械', 'mech'], 4: ['量子', 'qua'], 5: ['虚数', 'img'], 6: ['星尘', 'sd'] }
+const ATTRIBUTE = {
+  1: ['生物', 'bio', 'bh3_生物.svg'],
+  2: ['异能', 'psy', 'bh3_异能.svg'],
+  3: ['机械', 'mech', 'bh3_机械.svg'],
+  4: ['量子', 'qua', 'bh3_量子.svg'],
+  5: ['虚数', 'img', 'bh3_虚数.svg'],
+  6: ['星尘', 'sd', 'bh3_星尘.svg'],
+}
 const RANK = ['', 'B', 'A', 'S', 'SS', 'SSS']
 const ICON_BASE = 'https://api-takumi-static.mihoyo.com'
 
@@ -48,8 +55,9 @@ export function normalizeBh3Valkyrie(item = {}) {
     rank: RANK[Number(avatar.star)] || (avatar.star ? `★${avatar.star}` : ''),
     attribute: attribute[0],
     attributeClass: attribute[1],
+    attributeIcon: attribute[2],
     icon: bh3AssetUrl(avatar.sec_part_icon || avatar.half_length_icon_path || avatar.icon_path),
-    portrait: bh3AssetUrl(avatar.large_background_path || avatar.figure_path || avatar.background_path || avatar.image_path),
+    portrait: bh3AssetUrl(avatar.image_path || avatar.large_background_path || avatar.figure_path || avatar.background_path),
     chosen: item.is_chosen === true,
     weapon,
     stigmatas,
@@ -66,7 +74,7 @@ export function sortBh3Valkyries(items = []) {
   return [...pinned, ...rest]
 }
 
-export function resolveBh3Valkyrie(cards = [], query = '') {
+export function resolveBh3Valkyrie(cards = [], query = '', roleAliases = {}) {
   const text = String(query || '').trim()
   if (!text) return null
   if (/^\d+$/.test(text)) {
@@ -77,9 +85,16 @@ export function resolveBh3Valkyrie(cards = [], query = '') {
   }
   const clean = value => String(value || '').replace(/[\s·・「」『』【】（）()\-—_]/g, '').toLowerCase()
   const key = clean(text)
-  return cards.find(card => clean(card.name) === key)
-    || cards.find(card => clean(card.name).includes(key) || key.includes(clean(card.name)))
-    || null
+  const exactName = cards.find(card => clean(card.name) === key)
+  if (exactName) return exactName
+
+  const aliasEntry = Object.entries(roleAliases || {}).find(([name, aliases]) =>
+    (Array.isArray(aliases) ? aliases : [aliases]).some(alias => clean(alias) === key),
+  )
+  const canonicalName = aliasEntry?.[0]
+  if (!canonicalName) return null
+
+  return cards.find(card => clean(card.name) === clean(canonicalName)) || null
 }
 
 export function bh3CharactersUrl(uid, server) {

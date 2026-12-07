@@ -54,6 +54,7 @@ test('normalizes the official Valkyrie equipment response for the panel', () => 
         level: 80,
         attribute_id: 2,
         sec_part_icon: 'https://example.test/elysia-icon.png',
+        image_path: 'https://example.test/elysia-scene-hd.png',
         large_background_path: 'https://example.test/elysia-art.png',
       },
       weapon: {
@@ -80,7 +81,9 @@ test('normalizes the official Valkyrie equipment response for the panel', () => 
   assert.equal(card.rank, 'SSS')
   assert.equal(card.attribute, '异能')
   assert.equal(card.attributeClass, 'psy')
+  assert.equal(card.attributeIcon, 'bh3_异能.svg')
   assert.equal(card.chosen, true)
+  assert.equal(card.portrait, 'https://example.test/elysia-scene-hd.png')
   assert.equal(card.weapon.homologyLevel, 1)
   assert.deepEqual(card.stigmatas.map(({ slot, name, empty }) => ({ slot, name, empty })), [
     { slot: '上', name: '梭伦', empty: false },
@@ -99,4 +102,15 @@ test('resolves a Valkyrie by name, armor id, and roster index', () => {
   assert.equal(resolveBh3Valkyrie(cards, '真我人之律者')?.id, '2202')
   assert.equal(resolveBh3Valkyrie(cards, '612')?.name, '识之律者')
   assert.equal(resolveBh3Valkyrie(cards, '2')?.id, '612')
+})
+
+test('resolves Valkyries through the existing BH3 role alias table', () => {
+  const cards = [
+    { character: { avatar: { id: '2501', name: '嗨♪爱愿妖精♥', star: 5, level: 80 } } },
+  ].map(item => sortBh3Valkyries([item])[0])
+  const aliases = {
+    '嗨♪爱愿妖精♥': ['嗨♪爱愿妖精♥', '星辰爱莉希雅', '星辰爱莉'],
+  }
+
+  assert.equal(resolveBh3Valkyrie(cards, '星辰爱莉', aliases)?.name, '嗨♪爱愿妖精♥')
 })
