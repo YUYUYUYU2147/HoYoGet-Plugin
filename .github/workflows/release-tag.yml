@@ -58,8 +58,8 @@ jobs:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
           set -euo pipefail
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "鱼鱼鱼鱼"
+          git config user.email "130297022+YUYUYUYU2147@users.noreply.github.com"
           # 提取 CHANGELOG 中 v<version> 段落作为 Release 说明
           NOTES=$(awk -v ver="v${VERSION}" '
             $0 ~ "^## "ver"$" {f=1; next}
