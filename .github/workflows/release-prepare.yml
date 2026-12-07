@@ -26,7 +26,17 @@ jobs:
     runs-on: ubuntu-latest
     # 避免本 workflow 自己开的 PR 又被自身触发（防御性；其实它只在 schedule/dispatch 触发）
     if: github.event_name != 'pull_request'
+    env:
+      HAVE_RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
     steps:
+      # 用 GITHUB_TOKEN 开的 PR 会被递归保护标记成 action_required，required check 永远
+      # 不会报结果，自动合并会一直卡住。没有 PAT 时直接失败，避免又留下一个永远不合的 PR。
+      - name: 检查 RELEASE_TOKEN
+        if: env.HAVE_RELEASE_TOKEN != 'true'
+        run: |
+          echo "::error::缺少 RELEASE_TOKEN secret。请在仓库 Settings → Secrets and variables → Actions 里配置一个有 contents/pull-requests 写权限的 PAT，否则发布 PR 的 check 无法自动运行。"
+          exit 1
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # 需要完整历史与 tag
@@ -89,7 +99,18 @@ jobs:
             EXIST=$(gh pr list --head "$BRANCH" --json number --jq '.[0].number')
           fi
 
+          # 关闭已被当前版本取代的旧发布 PR（例如前一天没合并掉的 release/*）
+          gh pr list --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("release/")) | select(.headRefName != "'"$BRANCH"'") | .number' |
+          while read -r OLD; do
+            [ -n "$OLD" ] || continue
+            gh pr close "$OLD" --delete-branch --comment "已被 v${VERSION} 发布 PR 取代，自动关闭。" || true
+          done
+
           # 开启 squash 自动合并（等 required checks 通过后自动合并）
           if [ -n "$EXIST" ] && [ "$EXIST" != "null" ]; then
+            # 先关再开：让 auto-merge 的 enabled_by 变成当前 PAT 用户，合并后的 push
+            # 才会正常触发 release-tag（GITHUB_TOKEN 触发的 push 会被递归保护丢弃）
+            gh pr merge "$EXIST" --disable-auto >/dev/null 2>&1 || true
             gh pr merge "$EXIST" --squash --auto --delete-branch || echo "自动合并开启失败（可能缺分支保护/权限），保留 PR 待人工合并"
           fi
