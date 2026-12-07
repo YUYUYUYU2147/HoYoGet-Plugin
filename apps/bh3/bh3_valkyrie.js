@@ -112,11 +112,13 @@ export class bh3_valkyrie extends plugin {
     try {
       const result = await this.fetchCharacters(e, auth)
       if (result.error) return e.reply(result.error)
-      const card = resolveBh3Valkyrie(result.cards, roleQuery)
+      const roleAliases = yaml.get('./plugins/HoYoGet-Plugin/system/default/bh3_js_names.yaml') || {}
+      const card = resolveBh3Valkyrie(result.cards, roleQuery, roleAliases)
       if (!card) return e.reply(`UID ${auth.uid} 的女武神列表里没有「${roleQuery}」，请先发 #崩三女武神列表 查看名称或序号`)
       return render('bh3_valkyrie/detail', {
         uid: auth.uid,
         server: bh3ServerName(auth.region),
+        rosterTotal: result.cards.length,
         card: { ...card, stigmatas: card.stigmatas.map(row => ({ ...row, name: trimStigma(row.name) })) },
       }, { e, ret: true })
     } catch (err) {

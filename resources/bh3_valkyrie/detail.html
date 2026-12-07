@@ -6,81 +6,84 @@
 </head>
 <body {{sys.scale}}>
   <main class="panel detail attr-{{card.attributeClass}}" id="container">
-    <header class="detail-hero">
-      <div class="hero-copy">
-        <div class="eyebrow">崩坏3 <span>／</span> 米游社战绩</div>
-        {{if card.icon && card.portrait}}<img class="hero-icon" src="{{card.icon}}" alt="" onerror="this.remove()">{{/if}}
-        <h1>{{card.name}}</h1>
-        <div class="meta">UID {{uid}}{{if server}} <span>·</span> {{server}}{{/if}}</div>
-        <div class="hero-facts">
-          {{if card.rank}}<strong class="rank">{{card.rank}}</strong>{{/if}}
-          {{if card.level}}<span>Lv.{{card.level}}</span>{{/if}}
-          {{if card.attribute}}<span class="attribute">{{card.attribute}}</span>{{/if}}
-          {{if card.chosen}}<span class="chosen">已展示</span>{{/if}}
-        </div>
-        <div class="hero-id">装甲编号 {{card.id}}</div>
+    <header class="record-top">
+      <div class="captain">
+        <div class="eyebrow">舰长档案 <span>／</span> 崩坏3战绩</div>
+        <div class="captain-id">舰长 UID <b>{{uid}}</b>{{if server}}<i>·</i>{{server}}{{/if}}</div>
+        <div class="collection-count">已解锁 <strong>{{rosterTotal}}</strong> 名女武神</div>
       </div>
-      <div class="hero-art">
-        <span class="initial">{{card.name.slice(0, 1)}}</span>
-        {{if card.portrait || card.icon}}<img class="{{if card.portrait}}figure{{else}}figure-icon{{/if}}" src="{{card.portrait || card.icon}}" alt=""{{if card.portrait && card.icon}} data-fallback="{{card.icon}}" onerror="if (this.dataset.fallback) { this.className='figure-icon'; this.src=this.dataset.fallback; delete this.dataset.fallback; } else { this.remove(); }"{{else}} onerror="this.remove()"{{/if}}>{{/if}}
-      </div>
+      <div class="brand-mark"><img src="{{ppath}}bh3_valkyrie/miyoushe.jpg" alt=""><span>米游社</span></div>
     </header>
 
-    <section class="section">
-      <div class="section-head"><h2>当前武器</h2></div>
-      {{if card.weapon}}
-      <article class="gear weapon rarity-{{card.weapon.rarity}}">
-        <div class="gear-art"><span>武</span>{{if card.weapon.icon}}<img src="{{card.weapon.icon}}" alt="" onerror="this.remove()">{{/if}}</div>
-        <div class="gear-info">
-          <h3>{{card.weapon.name}}</h3>
-          <div class="gear-meta">
-            {{if card.weapon.level}}<span>Lv.{{card.weapon.level}}</span>{{/if}}
-            {{if card.weapon.rarity}}<span class="stars">{{card.weapon.rarity}} 星</span>{{/if}}
-            {{if card.weapon.homologyLevel}}<span class="homology">同调 Lv.{{card.weapon.homologyLevel}}</span>{{/if}}
-          </div>
+    <div class="fine-rule"><span>＋</span></div>
+
+    <section class="detail-hero">
+      <div class="character-heading">
+        <div class="character-icon">
+          {{if card.icon}}<img src="{{card.icon}}" alt="" onerror="this.remove()">{{/if}}
         </div>
-      </article>
-      {{else}}
-      <p class="empty-state">未装备武器</p>
-      {{/if}}
-    </section>
+        <div class="character-title">
+          <h1>{{card.name}}</h1>
+          <div class="hero-subtitle">{{if card.chosen}}战绩展示中{{else}}女武神战绩{{/if}}</div>
+        </div>
+      </div>
 
-    <section class="section">
-      <div class="section-head"><h2>当前圣痕</h2></div>
-      <div class="stigmata-grid">
-        {{each card.stigmatas stigma}}
-        <article class="gear stigmata rarity-{{stigma.rarity}}{{if stigma.empty}} empty{{/if}}">
-          <div class="slot">{{stigma.slot}}</div>
-          <div class="gear-art"><span>痕</span>{{if stigma.icon && !stigma.empty}}<img src="{{stigma.icon}}" alt="" onerror="this.remove()">{{/if}}</div>
-          <div class="gear-info">
-            <h3>{{if stigma.empty}}未装备{{else}}{{stigma.name}}{{/if}}</h3>
-            {{if !stigma.empty}}
-            <div class="gear-meta">
-              {{if stigma.level}}<span>Lv.{{stigma.level}}</span>{{/if}}
-              {{if stigma.rarity}}<span class="stars">{{stigma.rarity}} 星</span>{{/if}}
+      <div class="hero-facts">
+        {{if card.rank}}<div class="rank-seal"><span>{{card.rank}}</span></div>{{/if}}
+        {{if card.level}}<span class="level-fact">{{card.level}}<small>级</small></span>{{/if}}
+        {{if card.attributeIcon}}<span class="type-fact"><img src="{{ppath}}wiki/imgs/{{card.attributeIcon}}" alt=""><span>{{card.attribute}}</span></span>{{/if}}
+      </div>
+
+      <div class="portrait-stage">
+        <div class="portrait-glow"></div>
+        <span class="portrait-watermark">{{card.name.slice(0, 1)}}</span>
+        {{if card.portrait || card.icon}}
+        <img class="portrait" src="{{card.portrait || card.icon}}" alt="{{card.name}}" onerror="if (this.dataset.fallback) { this.src=this.dataset.fallback; delete this.dataset.fallback; } else { this.remove(); }" data-fallback="{{card.icon}}">
+        {{/if}}
+      </div>
+
+      <section class="equipment-tray">
+        <div class="tray-heading"><span>当前装备</span><i>VALKYRIE LOADOUT</i></div>
+        <div class="equipment-grid">
+          <article class="equipment-card weapon-card{{if !card.weapon}} empty{{/if}}">
+            <div class="equipment-art">
+              {{if card.weapon && card.weapon.icon}}<img src="{{card.weapon.icon}}" alt="" onerror="this.remove()">{{/if}}
+              {{if card.weapon}}<span class="rarity-tag">{{card.weapon.rarity}}★</span>{{/if}}
             </div>
-            {{/if}}
-          </div>
-        </article>
-        {{/each}}
-      </div>
+            {{if card.weapon && card.weapon.level}}<div class="level-ribbon">{{card.weapon.level}}级{{if card.weapon.homologyLevel}}<span> · 同调 {{card.weapon.homologyLevel}}</span>{{/if}}</div>{{/if}}
+            <div class="equipment-name">{{if card.weapon}}{{card.weapon.name}}{{else}}未装备武器{{/if}}</div>
+          </article>
+
+          {{each card.stigmatas stigma}}
+          <article class="equipment-card stigma-card{{if stigma.empty}} empty{{/if}}">
+            <div class="equipment-art">
+              {{if !stigma.empty && stigma.icon}}<img src="{{stigma.icon}}" alt="" onerror="this.remove()">{{/if}}
+              <span class="slot-tag">{{stigma.slot}}</span>
+              {{if !stigma.empty}}<span class="rarity-tag">{{stigma.rarity}}★</span>{{/if}}
+            </div>
+            {{if !stigma.empty && stigma.level}}<div class="level-ribbon">{{stigma.level}}级</div>{{/if}}
+            <div class="equipment-name">{{if stigma.empty}}未装备{{else}}{{stigma.name}}{{/if}}</div>
+          </article>
+          {{/each}}
+        </div>
+      </section>
     </section>
 
-    <section class="section">
-      <div class="section-head"><h2>服装</h2><span class="pagination">{{card.costumes.length}} 套</span></div>
-      {{if card.costumes.length}}
-      <div class="costume-grid">
+    {{if card.costumes.length}}
+    <section class="costume-record">
+      <div class="tray-heading"><span>服装记录</span><i>{{card.costumes.length}} 套</i></div>
+      <div class="costume-strip">
         {{each card.costumes costume}}
-        <article class="costume">
-          <div class="costume-art"><span>服</span>{{if costume.icon}}<img src="{{costume.icon}}" alt="" onerror="this.remove()">{{/if}}</div>
-          <h3>{{costume.name}}</h3>
+        <article class="costume-chip">
+          {{if costume.icon}}<img src="{{costume.icon}}" alt="" onerror="this.remove()">{{/if}}
+          <span>{{costume.name}}</span>
         </article>
         {{/each}}
       </div>
-      {{else}}
-      <p class="empty-state">战绩未返回服装信息</p>
-      {{/if}}
     </section>
+    {{/if}}
+
+    <div class="data-note">* 所有数据以游戏内为准，此处仅供参考</div>
     <footer>{{@copy()}}</footer>
   </main>
 </body>
