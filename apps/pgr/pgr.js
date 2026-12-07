@@ -1,6 +1,6 @@
-import { pluginPriority } from '#HoYoGet'
+import { pluginPriority, yaml } from '#HoYoGet'
 import * as api from '../../system/pgr_api.js'
-import { getBinding, setBinding, delBinding } from '../../system/pgr_store.js'
+import { getBinding, setBinding, delBinding, patchBinding, listBindings } from '../../system/pgr_store.js'
 
 const HELP = [
   '【战双帕弥什】指令（前缀 pgr / 战双 均可）：',
@@ -12,6 +12,9 @@ const HELP = [
   '  pgr资源                  当前黑卡与研发资源 + 近半年汇总',
   '  pgr练度                  角色数 / 总评分 / 剧情 / 涂装等',
   '  pgr角色列表              box 内角色（等级/属性/品质）',
+  '  pgr签到                  战双游戏签到 + 库街区社区签到',
+  '  pgr签到信息              查询今天两项签到状态',
+  '  pgr自动签到 [开/关]      查看或切换本账号每日自动签到',
 ].join('\n')
 
 const maskToken = (t) => {
@@ -35,6 +38,26 @@ function remainText(ts) {
   return h > 0 ? `${h} 小时 ${m} 分` : `${m} 分`
 }
 
+function clampInt(value, min, max, fallback) {
+  const n = Number(value)
+  if (!Number.isFinite(n)) return fallback
+  return Math.max(min, Math.min(max, Math.trunc(n)))
+}
+
+function formatSignLine(label, r) {
+  if (!r) return `${label}：失败（接口无响应）`
+  if (r.status === 'success') {
+    const goods = (r.goods || []).map(g => `${g.name}×${g.num}`).join('、')
+    const gains = (r.gains || []).map(n => `库洛币×${n}`).join('、')
+    const extra = goods || gains
+    const days = r.continueDays ? `，连签 ${r.continueDays} 天` : ''
+    return `${label}：成功${extra ? `（${extra}${days}）` : days ? `（${days.slice(1)}）` : ''}`
+  }
+  if (r.status === 'already') return `${label}：今日已签到`
+  if (r.status === 'expired') return `${label}：token 已失效，请重新 pgr绑定`
+  return `${label}：失败（${r.msg || '未知错误'}）`
+}
+
 export class pgr extends plugin {
   constructor() {
     super({
@@ -49,6 +72,19 @@ export class pgr extends plugin {
         },
       ],
     })
+    // 每日自动签到：战双游戏签到 + 库街区社区签到。
+    // 与米游社签到一样，cron 在构造时读配置，改时间/开关后需 #重启 生效。
+    const signCfg = yaml.get('./plugins/HoYoGet-Plugin/config/sign.yaml') || {}
+    if (Number(signCfg.pgr_zd_sign) === 1) {
+      const hour = clampInt(signCfg.pgr_sign_hour, 0, 23, 8)
+      const minute = clampInt(signCfg.pgr_sign_minute, 0, 59, 30)
+      this.task = [{
+        cron: `0 ${minute} ${hour} * * *`,
+        name: '[库洛]自动任务',
+        log: true,
+        fnc: () => this.autoSignAll(),
+      }]
+    }
   }
 
   async handle() {
@@ -62,6 +98,9 @@ export class pgr extends plugin {
     if (/^(解绑|删除绑定|取消绑定)$/.test(rest)) return this.unbind()
 
     if (!binding?.token) return this.reply(`还没有绑定战双账号。\n请发送「pgr绑定 <token>」绑定（可先看「pgr帮助」）。`)
+    if (/^(签到信息|签到状态)$/.test(rest)) return this.signInfo(binding)
+    if (/^签到/.test(rest)) return this.sign(binding)
+    if (/^自动签到/.test(rest)) return this.autoSign(rest, binding)
     if (rest === '角色' || rest === '账号' || rest === '信息') return this.account(binding)
     if (/^(体力|血清|日常|便笺)$/.test(rest)) return this.daily(binding)
     if (/^(资源|黑卡|流水)$/.test(rest)) return this.resource(binding)
@@ -118,10 +157,24 @@ export class pgr extends plugin {
     }
 
     const serverId = String(role.serverId || '1000')
-    setBinding(this.e.user_id, { uid: role.roleId, token, serverId, name: role.roleName || '' })
+    // 游戏签到要的是库街区 userId（不是游戏 roleId），绑定时顺手取一次存下来
+    let kuroUserId = ''
+    try {
+      const mine = await api.mine(token)
+      kuroUserId = String(mine?.data?.mine?.userId || '')
+    } catch { /* ignore */ }
+    const prev = getBinding(this.e.user_id)
+    setBinding(this.e.user_id, {
+      uid: role.roleId,
+      token,
+      serverId,
+      name: role.roleName || '',
+      kuroUserId: kuroUserId || prev?.kuroUserId || '',
+      autoSign: prev?.autoSign !== false,
+    })
     // 绑定后尝试刷新一次快照（失败不影响绑定）
     try { await api.refreshData(role.roleId, serverId, token) } catch { /* ignore */ }
-    return this.reply(`绑定成功：${role.roleName || ''}（UID ${role.roleId}，server ${serverId}）\nToken：${maskToken(token)}\n发送「pgr体力」「pgr资源」「pgr角色」查看数据。`)
+    return this.reply(`绑定成功：${role.roleName || ''}（UID ${role.roleId}，server ${serverId}）\nToken：${maskToken(token)}\n发送「pgr签到」「pgr体力」「pgr资源」「pgr角色」查看数据。`)
   }
 
   async unbind() {
@@ -213,6 +266,130 @@ export class pgr extends plugin {
       lines.push(`· ${c.bodyName || '?'}　Lv.${c.level ?? '?'}　${c.element || ''}${q}`)
     }
     return this.reply(lines.join('\n'))
+  }
+
+  async sign(binding) {
+    const result = await this.performSign(this.e.user_id, binding)
+    return this.reply([
+      `【战双签到】${binding.name || ''}（UID ${binding.uid}）`,
+      formatSignLine('战双签到', result.game),
+      formatSignLine('社区签到', result.bbs),
+    ].join('\n'))
+  }
+
+  async signInfo(binding) {
+    const kuroUserId = await this.ensureKuroUserId(this.e.user_id, binding)
+    const lines = [`【战双签到状态】${binding.name || ''}（UID ${binding.uid}）`]
+    const bbs = await api.bbsSignInfo(binding.token)
+    if (bbs.ok) {
+      lines.push(`社区签到：${bbs.data?.hasSignIn ? '今日已签到' : '今日未签到'}${bbs.data?.continueDays ? `（连签 ${bbs.data.continueDays} 天）` : ''}`)
+    } else if (bbs.code === 220) {
+      lines.push('社区签到：token 已失效，请重新 pgr绑定')
+    } else {
+      lines.push(`社区签到：查询失败（${bbs.msg || bbs.code}）`)
+    }
+    if (!kuroUserId) {
+      lines.push('战双签到：无法获取库街区用户信息，请重新 pgr绑定')
+      return this.reply(lines.join('\n'))
+    }
+    const game = await api.gameSignInfo({
+      roleId: binding.uid, serverId: binding.serverId, kuroUserId, token: binding.token,
+    })
+    if (game.ok) {
+      lines.push(`战双签到：${game.data?.isSigIn ? '今日已签到' : '今日未签到'}${game.data?.sigInNum ? `（本月 ${game.data.sigInNum} 天）` : ''}`)
+      if (game.data?.eventEndTimes) lines.push(`本期活动至：${game.data.eventEndTimes}`)
+    } else if (game.code === 220) {
+      lines.push('战双签到：token 已失效，请重新 pgr绑定')
+    } else {
+      lines.push(`战双签到：查询失败（${game.msg || game.code}）`)
+    }
+    return this.reply(lines.join('\n'))
+  }
+
+  async autoSign(rest, binding) {
+    const arg = rest.replace(/^自动签到\s*/, '').trim()
+    if (!arg) {
+      return this.reply([
+        `本账号每日自动签到：${binding.autoSign === false ? '已关闭' : '已开启'}`,
+        '发送「pgr自动签到 开」或「pgr自动签到 关」切换。',
+        '（总开关在锅巴「签到设置 → 战双自动签到」，总开关关闭后所有人都不会自动签）',
+      ].join('\n'))
+    }
+    const on = /^(开|开启|打开)$/.test(arg)
+    const off = /^(关|关闭|关掉)$/.test(arg)
+    if (!on && !off) return this.reply('用法：pgr自动签到 开 / pgr自动签到 关')
+    patchBinding(this.e.user_id, { autoSign: on })
+    return this.reply(`已${on ? '开启' : '关闭'}本账号的每日自动签到。`)
+  }
+
+  /** 取库街区 userId；老绑定没存过就现取一次并补进文件 */
+  async ensureKuroUserId(qq, binding) {
+    if (binding.kuroUserId) return String(binding.kuroUserId)
+    const r = await api.mine(binding.token)
+    if (!r.ok) return ''
+    const id = String(r.data?.mine?.userId || '')
+    if (id) patchBinding(qq, { kuroUserId: id })
+    return id
+  }
+
+  /** 对一个绑定执行两项签到（不负责回复，手动与定时任务共用） */
+  async performSign(qq, binding) {
+    const kuroUserId = await this.ensureKuroUserId(qq, binding)
+    const game = kuroUserId
+      ? api.normalizeGameSign(await api.signGame({
+        roleId: binding.uid,
+        serverId: binding.serverId,
+        kuroUserId,
+        token: binding.token,
+      }))
+      : { status: 'fail', msg: '无法获取库街区用户信息，请重新 pgr绑定' }
+    const bbs = api.normalizeBbsSign(await api.signBbs(binding.token))
+    return { game, bbs }
+  }
+
+  /** 定时任务：给所有开启自动签到的绑定各签一次，结果私聊到本人 */
+  async autoSignAll() {
+    const cfg = yaml.get('./plugins/HoYoGet-Plugin/config/sign.yaml') || {}
+    if (Number(cfg.pgr_zd_sign) !== 1) return
+    const bindings = listBindings().filter(row => row?.token && row.autoSign !== false)
+    if (!bindings.length) {
+      logger.mark('[库洛]自动任务：没有需要签到的账号')
+      return
+    }
+    let gameSigned = 0
+    let bbsSigned = 0
+    let failed = 0
+    for (const row of bindings) {
+      const qq = String(row.qq || '')
+      if (!qq) continue
+      const binding = getBinding(qq)
+      if (!binding?.token) continue
+      let result
+      try {
+        result = await this.performSign(qq, binding)
+      } catch (err) {
+        failed++
+        logger.warn(`[库洛]自动任务：QQ ${qq} 签到异常：${err?.message || err}`)
+        continue
+      }
+      const gameDone = result.game.status === 'success' || result.game.status === 'already'
+      const bbsDone = result.bbs.status === 'success' || result.bbs.status === 'already'
+      if (gameDone) gameSigned++
+      if (bbsDone) bbsSigned++
+      if (!gameDone || !bbsDone) failed++
+      const text = [
+        '【库洛自动任务】',
+        `角色：${binding.name || '未命名'}（UID ${binding.uid}）`,
+        formatSignLine('战双签到', result.game),
+        formatSignLine('社区签到', result.bbs),
+      ].join('\n')
+      try {
+        await globalThis.Bot?.pickFriend?.(qq)?.sendMsg?.(text)
+      } catch (err) {
+        logger.warn(`[库洛]自动任务：私聊 QQ ${qq} 发送结果失败：${err?.message || err}`)
+      }
+    }
+    logger.mark(`[库洛]自动任务完成：战双签到 ${gameSigned} 个账号，社区签到 ${bbsSigned} 个账号，失败 ${failed} 个`)
   }
 
   tokenErr(r) {

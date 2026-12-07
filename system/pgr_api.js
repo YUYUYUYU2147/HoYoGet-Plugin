@@ -13,6 +13,8 @@ const BASE = 'https://api.kurobbs.com'
 const GAME_ID = 2
 const CONTENT_TYPE = 'application/x-www-form-urlencoded'
 const UA = 'Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) KuroGameBox/4.0.0'
+// 签到接口是 App/游戏盒子端的，UA 与查询接口不同；缺失这些头会返回 102「服务器外部错误」
+const SIGN_UA = 'Mozilla/5.0 (Linux; Android 14; 23127PN0CC Build/UKQ1.230804.001; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/127.0.6533.15 Mobile Safari/537.36 Kuro/2.2.0 KuroGameBox/2.2.0'
 
 const URLS = {
   roleList: `${BASE}/gamer/role/list`,
@@ -24,6 +26,11 @@ const URLS = {
   roleDetail: `${BASE}/haru/roleBox/roleDetail`,
   currentMonth: `${BASE}/haru/resource/currentMonth`,
   halfYear: `${BASE}/haru/resource/halfOfYear`,
+  mine: `${BASE}/user/mineV2`,
+  bbsSignIn: `${BASE}/user/signIn`,
+  bbsSignInfo: `${BASE}/user/signIn/info`,
+  gameSignIn: `${BASE}/encourage/signIn/v2`,
+  gameSignInfo: `${BASE}/encourage/signIn/initSignInV2`,
 }
 
 function baseHeaders(token) {
@@ -38,12 +45,43 @@ function baseHeaders(token) {
   return h
 }
 
+/** 社区签到 / 用户信息接口的头（source 必须是 android） */
+function bbsHeaders(token) {
+  return {
+    'Content-Type': CONTENT_TYPE,
+    source: 'android',
+    'User-Agent': SIGN_UA,
+    devCode: `127.0.0.1, ${SIGN_UA}`,
+    ...(token ? { token } : {}),
+  }
+}
+
+/** 游戏签到接口的头：缺 pragma/origin/x-requested-with 等会返回 102 */
+function gameHeaders(token) {
+  return {
+    pragma: 'no-cache',
+    'cache-control': 'no-cache',
+    accept: 'application/json, text/plain, */*',
+    source: 'android',
+    'User-Agent': SIGN_UA,
+    'Content-Type': CONTENT_TYPE,
+    origin: 'https://web-static.kurobbs.com',
+    'x-requested-with': 'com.kurogame.kjq',
+    'sec-fetch-site': 'same-site',
+    'sec-fetch-mode': 'cors',
+    'sec-fetch-dest': 'empty',
+    'accept-language': 'zh-CN,zh;q=0.9,en-US;q=0.8,en;q=0.7',
+    devCode: `127.0.0.1, ${SIGN_UA}`,
+    ...(token ? { token } : {}),
+  }
+}
+
 /**
  * 基础 POST 请求。
  * @returns {Promise<{ok:boolean, code:number, msg:string, data:any}>}
  *   kurobbs 正常返回 { code:200, success:true, data:... }；未登录/无 token 时 code 220。
  */
-async function post(url, data, token, { timeout = 15000 } = {}) {
+async function post(url, data, token, { timeout = 15000, headers } = {}) {
   const body = new URLSearchParams()
   for (const [k, v] of Object.entries(data || {})) {
     if (v === undefined || v === null) continue
@@ -53,7 +91,7 @@ async function post(url, data, token, { timeout = 15000 } = {}) {
   try {
     res = await fetch(url, {
       method: 'POST',
-      headers: baseHeaders(token),
+      headers: headers || baseHeaders(token),
       body,
       signal: AbortSignal.timeout(timeout),
     })
@@ -112,6 +150,84 @@ export const roleDetail = (roleId, serverId, characterId, token) =>
   post(URLS.roleDetail, { roleId, serverId, characterId }, token)
 export const currentMonth = (roleId, token) => resourceReq(URLS.currentMonth, roleId, token)
 export const halfYear = (roleId, token) => resourceReq(URLS.halfYear, roleId, token)
+
+/** 库街区用户信息（含 userId，游戏签到必须带上） */
+export async function mine(token) {
+  return post(URLS.mine, { type: 1 }, token, { headers: bbsHeaders(token) })
+}
+
+/** 北京时间月份，两位字符串（游戏签到要的 reqMonth） */
+export function beijingMonth(now = new Date()) {
+  return String(new Date(now.getTime() + 8 * 3600 * 1000).getUTCMonth() + 1).padStart(2, '0')
+}
+
+/** 战双游戏签到（库街区「游戏签到」V2） */
+export async function signGame({ roleId, serverId, kuroUserId, token } = {}) {
+  return post(URLS.gameSignIn, {
+    gameId: GAME_ID,
+    serverId: serverId || '1000',
+    roleId: roleId || '',
+    userId: kuroUserId || '',
+    reqMonth: beijingMonth(),
+  }, token, { headers: gameHeaders(token) })
+}
+
+/** 战双游戏签到状态 */
+export async function gameSignInfo({ roleId, serverId, kuroUserId, token } = {}) {
+  return post(URLS.gameSignInfo, {
+    gameId: GAME_ID,
+    serverId: serverId || '1000',
+    roleId: roleId || '',
+    userId: kuroUserId || '',
+  }, token, { headers: gameHeaders(token) })
+}
+
+/** 库街区社区签到 */
+export async function signBbs(token) {
+  return post(URLS.bbsSignIn, { gameId: GAME_ID }, token, { headers: bbsHeaders(token) })
+}
+
+/** 库街区社区签到状态（hasSignIn / continueDays） */
+export async function bbsSignInfo(token) {
+  return post(URLS.bbsSignInfo, { gameId: GAME_ID }, token, { headers: bbsHeaders(token) })
+}
+
+/** 把游戏签到响应归一成 { status: success|already|expired|fail, goods, msg } */
+export function normalizeGameSign(r) {
+  if (!r) return { status: 'fail', msg: '接口无响应' }
+  if (r.code === 200) {
+    const list = Array.isArray(r.data?.todayList) ? r.data.todayList
+      : Array.isArray(r.data?.goodsList) ? r.data.goodsList
+        : Array.isArray(r.data) ? r.data : []
+    return {
+      status: 'success',
+      goods: list.map(g => ({
+        name: String(g?.goodsName || g?.name || '奖励'),
+        num: Number(g?.goodsNum ?? g?.num) || 0,
+      })),
+    }
+  }
+  if (r.code === 1511) return { status: 'already' }
+  if (r.code === 220) return { status: 'expired' }
+  if (r.code === 1505) return { status: 'fail', msg: '签到活动已过期（请检查月份/服务器）' }
+  return { status: 'fail', msg: String(r.msg || `接口返回 ${r.code ?? '未知错误'}`) }
+}
+
+/** 把社区签到响应归一成 { status: success|already|expired|fail, gains, continueDays, msg } */
+export function normalizeBbsSign(r) {
+  if (!r) return { status: 'fail', msg: '接口无响应' }
+  if (r.code === 200 || r.success === true || r.status === true) {
+    const gains = Array.isArray(r.data?.gainVoList) ? r.data.gainVoList : []
+    return {
+      status: 'success',
+      gains: gains.map(g => Number(g?.gainValue) || 0),
+      continueDays: Number(r.data?.continueDays) || 0,
+    }
+  }
+  if (r.code === 1511) return { status: 'already' }
+  if (r.code === 220) return { status: 'expired' }
+  return { status: 'fail', msg: String(r.msg || `接口返回 ${r.code ?? '未知错误'}`) }
+}
 
 /** 判定 token 是否有效：能拉到角色列表即视为有效 */
 export async function verifyToken(token) {

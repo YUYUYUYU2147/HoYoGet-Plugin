@@ -432,6 +432,32 @@ export const supportGuoba = () => {
         componentProps: { min: 0, max: 59, step: 1 },
       },
       {
+        field: 'pgr_zd_sign',
+        label: '战双自动签到',
+        helpMessage: '对所有已 pgr绑定 的账号执行战双游戏签到 + 库街区社区签到；用户可发「pgr自动签到 关」单独关闭。修改后需 #重启',
+        component: 'RadioGroup',
+        componentProps: {
+          options: [
+            { label: '关闭', value: 0 },
+            { label: '开启', value: 1 },
+          ],
+        },
+      },
+      {
+        field: 'pgr_sign_hour',
+        label: '战双签到时',
+        helpMessage: '0~23，修改后需 #重启 生效',
+        component: 'InputNumber',
+        componentProps: { min: 0, max: 23, step: 1 },
+      },
+      {
+        field: 'pgr_sign_minute',
+        label: '战双签到分',
+        helpMessage: '0~59，修改后需 #重启 生效',
+        component: 'InputNumber',
+        componentProps: { min: 0, max: 59, step: 1 },
+      },
+      {
         field: 'sbai',
         label: '签到失败@提醒',
         helpMessage: '自动签到结束后@失败用户，游戏签到与社区签到都适用',
@@ -1544,6 +1570,9 @@ export const supportGuoba = () => {
         bbs_zd_sign: sign.bbs_zd_sign ?? 0,
         bbs_sign_hour: sign.bbs_sign_hour ?? 3,
         bbs_sign_minute: sign.bbs_sign_minute ?? 30,
+        pgr_zd_sign: Number(sign.pgr_zd_sign) === 1 ? 1 : 0,
+        pgr_sign_hour: sign.pgr_sign_hour ?? 8,
+        pgr_sign_minute: sign.pgr_sign_minute ?? 30,
         sbai: !!sign.sbai,
         sign_group: (sign.sign_group || []).map(String),
         bbs_sign_group: (sign.bbs_sign_group || []).map(String),
@@ -1813,6 +1842,22 @@ export const supportGuoba = () => {
         : 30
       yaml.set(_path + 'sign.yaml', 'bbs_sign_hour', bbsSignHour)
       yaml.set(_path + 'sign.yaml', 'bbs_sign_minute', bbsSignMinute)
+      // 战双/库街区签到：只有表单真的带了这个字段才写，避免旧表单把开关清掉
+      if (has(data, 'pgr_zd_sign')) {
+        yaml.set(_path + 'sign.yaml', 'pgr_zd_sign', Number(data.pgr_zd_sign) ? 1 : 0)
+      }
+      if (has(data, 'pgr_sign_hour')) {
+        const pgrSignHour = Number.isFinite(Number(data.pgr_sign_hour))
+          ? Math.max(0, Math.min(23, Math.trunc(Number(data.pgr_sign_hour))))
+          : 8
+        yaml.set(_path + 'sign.yaml', 'pgr_sign_hour', pgrSignHour)
+      }
+      if (has(data, 'pgr_sign_minute')) {
+        const pgrSignMinute = Number.isFinite(Number(data.pgr_sign_minute))
+          ? Math.max(0, Math.min(59, Math.trunc(Number(data.pgr_sign_minute))))
+          : 30
+        yaml.set(_path + 'sign.yaml', 'pgr_sign_minute', pgrSignMinute)
+      }
       yaml.set(_path + 'sign.yaml', 'sbai', !!data.sbai)
       const signGroups = parseMultiList(data.sign_group)
       yaml.set(_path + 'sign.yaml', 'sign_group', signGroups)
