@@ -79,6 +79,7 @@ const MHY_HOSTS = [
     'bbs-api.mihoyo.com',
     'bbs-api-static.miyoushe.com',
     'api-takumi-record.mihoyo.com',
+    'act-api-takumi.mihoyo.com',
     'public-operation-common.mihoyo.com',
     // 活动公告接口（原神/星铁/绝区零），429 时也要能切代理
     'hk4e-api.mihoyo.com',

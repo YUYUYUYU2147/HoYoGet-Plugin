@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}bh3_valkyrie/panel.css">
+</head>
+<body {{sys.scale}}>
+  <main class="panel roster" id="container">
+    <header class="masthead">
+      <div>
+        <div class="eyebrow">崩坏3 <span>／</span> 米游社战绩</div>
+        <h1>女武神装甲</h1>
+        <div class="meta">UID {{uid}}{{if server}} <span>·</span> {{server}}{{/if}}</div>
+      </div>
+      <div class="metrics">
+        <div class="metric"><b>{{total}}</b><span>已收录装甲</span></div>
+        <div class="metric"><b>{{chosenCount}}</b><span>战绩展示</span></div>
+      </div>
+    </header>
+
+    <section class="section">
+      <div class="section-head">
+        <h2>装甲列表</h2>
+        <span class="pagination">第 {{page}} / {{pages}} 页</span>
+      </div>
+      <div class="roster-grid">
+        {{each cards card}}
+        <article class="roster-card attr-{{card.attributeClass}}">
+          <span class="roster-order">{{card.index}}</span>
+          <div class="roster-art">
+            <span class="initial">{{card.name.slice(0, 1)}}</span>
+            {{if card.icon || card.portrait}}
+            <img class="{{if card.icon}}roster-icon{{else}}roster-portrait{{/if}}" src="{{card.icon || card.portrait}}" alt="" onerror="this.remove()">
+            {{/if}}
+          </div>
+          <div class="roster-name">{{card.name}}</div>
+          <div class="roster-meta">
+            {{if card.rank}}<strong class="rank">{{card.rank}}</strong>{{/if}}
+            {{if card.level}}<span>Lv.{{card.level}}</span>{{/if}}
+            {{if card.attribute}}<span>{{card.attribute}}</span>{{/if}}
+          </div>
+          <div class="roster-bottom"><span>编号 {{card.id}}</span>{{if card.chosen}}<span class="chosen">已展示</span>{{/if}}</div>
+        </article>
+        {{/each}}
+      </div>
+    </section>
+
+    <div class="usage">
+      <span>装备详情：<b>#崩三女武神面板 角色名</b> 或 <b>#崩三女武神面板 编号</b></span>
+      {{if page < pages}}<span>下一页：<b>#崩三女武神列表 {{page + 1}}</b></span>{{/if}}
+    </div>
+    <footer>{{@copy()}}</footer>
+  </main>
+</body>
+</html>

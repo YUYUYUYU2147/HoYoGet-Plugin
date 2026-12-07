@@ -6,6 +6,7 @@ import {
     user
 } from '../apps/common/user.js';
 import { mhyFetch } from './mhy_fetch.js';
+import { bh3CharactersUrl } from './bh3_valkyrie.js';
 
 async function api(e, data = {}) {
     let signActId = {
@@ -195,6 +196,13 @@ async function api(e, data = {}) {
         //崩三角色头像
         bh3_character: {
             url: `https://api-takumi-record.mihoyo.com/game_record/appv2/honkai3rd/api/characters?role_id=${uid}&server=${server}`,
+            obj: {
+                method: 'GET',
+            },
+        },
+        // 崩三女武神装备面板（新角色资料页接口）
+        bh3_valkyries: {
+            url: bh3CharactersUrl(uid, server),
             obj: {
                 method: 'GET',
             },
