@@ -20,14 +20,17 @@ test('accepts a prefixed Valkyrie name-panel shortcut and the full command', () 
   assert.deepEqual(parseBh3ValkyrieDetailCommand('！死生之律者面板'), {
     roleQuery: '死生之律者',
     uid: '',
+    shortcut: true,
   })
   assert.deepEqual(parseBh3ValkyrieDetailCommand('#崩三女武神面板 死生之律者 123456'), {
     roleQuery: '死生之律者',
     uid: '123456',
+    shortcut: false,
   })
   assert.deepEqual(parseBh3ValkyrieDetailCommand('！死生之律者面板 123456'), {
     roleQuery: '死生之律者',
     uid: '123456',
+    shortcut: true,
   })
 })
 
