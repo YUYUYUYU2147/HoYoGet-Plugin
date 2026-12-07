@@ -91,6 +91,7 @@ body {
 .trow:nth-child(even) { background: #fafbfe; }
 
 .c-date { flex: 0 0 168px; color: var(--weak); font-variant-numeric: tabular-nums; font-size: 13.5px; }
+.schedule-note { display: block; margin-top: 4px; color: #b37328; font-size: 10px; line-height: 1.35; font-variant-numeric: normal; }
 .c-boss { flex: 0 0 250px; display: flex; align-items: center; gap: 10px; }
 .c-no { flex: 0 0 70px; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
 .c-env { flex: 0 0 130px; display: flex; align-items: center; gap: 7px; font-weight: 700; color: var(--ink); }

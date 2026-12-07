@@ -5,6 +5,7 @@ import { makeForwardMsg, mhy, pluginPriority, render, yaml } from "#HoYoGet"
 import { sendRenderResult } from "../../system/render.js"
 import { buildSummaryView, buildGsStatView, fillSrUserInfo, extractUrlsFromMsg, requestJson, sleep } from "../sr/sr_gacha.js"
 import { makeGenshinLoader } from "../../system/genshin_loader.js"
+import { recalcGsPool } from "../../system/gs_gacha_pity.js"
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const PLUGIN_ROOT = path.resolve(__dirname, "../..")
 const DATA_DIR = path.join(PLUGIN_ROOT, "data", "gs_gacha")
@@ -205,22 +206,7 @@ async function fetchPool(ctx, pool) {
  * 自增累计到每颗五星，尾段残留记为 pity。
  * 会原地修改 pool.records 的 gacha_count，并写回 pool.pity。
  */
-function recalcPity(pool) {
-  const records = Array.isArray(pool?.records) ? pool.records : []
-  records.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true }))
-  let counter = 0
-  for (const record of records) {
-    counter += 1
-    if (String(record.rank_type) === "5") {
-      record.gacha_count = counter
-      counter = 0
-    } else {
-      delete record.gacha_count
-    }
-  }
-  pool.pity = counter
-  return pool
-}
+const recalcPity = recalcGsPool
 
 /** 原始记录转成视图层要的池结构：五星带「距上一个五星的抽数」，末位剩余抽数记为垫抽 */
 function buildPool(pool, rows) {
@@ -228,9 +214,7 @@ function buildPool(pool, rows) {
      之前只存五星，导致和小助手全量数据合并后又被「只有几个金」覆盖，
      看起来像没写入本地。 */
   const records = []
-  let counter = 0
   for (const row of rows) {
-    counter += 1
     const rank = String(row?.rank_type || "")
     const record = {
       id: String(row?.id || ""),
@@ -241,30 +225,15 @@ function buildPool(pool, rows) {
       rank_type: rank,
       icon: "",
     }
-    if (rank === "5") {
-      record.gacha_count = counter
-      counter = 0
-    }
     records.push(record)
   }
-  records.sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true }))
-  const five = records.filter(r => String(r.rank_type) === "5")
-  const four = records.filter(r => String(r.rank_type) === "4")
-  const fiveNum = five.length
-  const totalPulls = rows.length
-  const avg = fiveNum ? (five.reduce((sum2, r) => sum2 + Number(r.gacha_count || 0), 0) / fiveNum).toFixed(1) : "0.0"
-  return {
+  return recalcPity({
     ...pool,
     name: pool.name,
-    totalPulls,
-    fiveNum,
     upNum: 0,
-    pity: counter,
-    avgPity: avg,
-    fourNum: four.length,
     fourLog: [],
     records,
-  }
+  })
 }
 function summarize(pools, uid) {
   const lines = [`原神抽卡记录  UID:${uid}`]
@@ -852,12 +821,11 @@ export class gs_gacha extends plugin {
           if (!oldPool?.records?.length) continue
           const seen = new Set((pool.records || []).map(r => String(r.id)))
           const extra = oldPool.records.filter(r => r?.id && !seen.has(String(r.id)))
-          if (!extra.length) continue
-          pool.records = [...pool.records, ...extra]
-            .sort((a, b) => String(a.id).localeCompare(String(b.id), "en", { numeric: true }))
-          pool.totalPulls = pool.records.length
-          pool.fiveNum = pool.records.filter(r => String(r.rank_type || "5") === "5").length
-          pool.fourNum = pool.records.filter(r => String(r.rank_type) === "4").length
+          if (extra.length) pool.records = [...pool.records, ...extra]
+          // buildPool calculated pity from only the official API's recent window.
+          // Recalculate after merging local older history, or e.g. local 6 + API 7
+          // remaining pulls incorrectly stays at 7 instead of 13.
+          recalcPity(pool)
         }
       }
       saveData(target, data)

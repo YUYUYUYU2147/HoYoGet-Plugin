@@ -7,6 +7,7 @@ import { sendRenderResult } from '../../system/render.js'
 import { appendTaskRecords } from '../../system/task_history.js'
 import { buildIsUP } from '../../system/join_isup.mjs'
 import { getEventNoteUser } from '../../system/genshin_loader.js'
+import { mergeGachaRecord } from '../../system/gacha_record_merge.js'
 
 // 渲染前把视图里所有远程 icon 转成 base64 内嵌：截图时远程图未加载完会留下空白头像
 async function inlineViewIcons(view) {
@@ -2712,7 +2713,8 @@ export function countTotal(records) {
 // 云端（api.lingyuan.design）并非总能覆盖全部期次——实测某账号的限定角色池
 // 云端只有 15 个五星且整段缺 2025，而本地 ck/徽章侧有 2025 的记录；
 // 若按「取更全的一组」替换，本地独有记录会被云端整段顶掉。
-// 同id 时以新记录（云端）字段优先，用于补名称、图标与抽数。
+// 同id 时以新记录（云端）字段优先补名称/图标；抽数保留已知较大的值，
+// 避免最新源只返回截断后的 7 抽而覆盖本地完整记录里的 13 抽。
 export function unionRecords(oldRecords, newRecords) {
   const byId = new Map()
   for (const row of oldRecords || []) {
@@ -2726,20 +2728,7 @@ export function unionRecords(oldRecords, newRecords) {
       byId.set(id, { ...row })
       continue
     }
-    const merged = { ...exist }
-    for (const [ key, value ] of Object.entries(row)) {
-      if (value === '' || value === null || value === undefined) continue
-      if ((key === 'gacha_count' || key === 'num')) {
-        const before = Number(exist[key])
-        const after = Number(value)
-        // 官方接口偶尔少数几抽，旧小助手记录更准；同一条记录抽数接近时保留较大值
-        if (Number.isFinite(before) && Number.isFinite(after) && Math.abs(before - after) <= 5) {
-          merged[key] = Math.max(before, after)
-          continue
-        }
-      }
-      merged[key] = value
-    }
+    const merged = mergeGachaRecord(exist, row)
     byId.set(id, merged)
   }
   return [ ...byId.values() ].sort((a, b) => String(b.id).localeCompare(String(a.id)))
