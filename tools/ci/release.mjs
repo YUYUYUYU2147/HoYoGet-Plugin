@@ -170,6 +170,16 @@ function main() {
       process.stdout.write(`v${version} 今日已发布（tag 已存在），跳过\n`)
       return
     }
+    // 已经合并进默认分支但 tag 还没打上（release-tag 与 prepare 在同一个 push 上并行，
+    // 存在几秒的竞态窗口）：版本号与 CHANGELOG 段落都已就位，直接跳过，避免重复插入。
+    const mergedPkgVersion = JSON.parse(fs.readFileSync(PKG, 'utf8')).version
+    if (mergedPkgVersion === version && fs.readFileSync(CHANGELOG, 'utf8').includes(`## v${version}`)) {
+      if (process.env.GITHUB_OUTPUT) {
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nskipped=true\n`)
+      }
+      process.stdout.write(`v${version} 已合并，等待 release-tag 打 tag，跳过\n`)
+      return
+    }
     writePrepare(version, section)
     // 输出给 workflow 读取
     if (process.env.GITHUB_OUTPUT) {
