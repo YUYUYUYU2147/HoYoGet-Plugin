@@ -285,6 +285,18 @@ function extractContentImages(node, out = []) {
   return out
 }
 
+/** 从帖子富文本 postContent 树里提取纯文本 */
+function extractContentText(node, out = []) {
+  if (Array.isArray(node)) { node.forEach(n => extractContentText(n, out)); return out }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if (k === 'content' && typeof v === 'string') out.push(v)
+      else if (k !== 'children') extractContentText(v, out)
+    }
+  }
+  return out
+}
+
 /** 帖子详情：POST /forum/getPostDetail，取 postDetail 正文图集 */
 export async function postDetail(postId, token = '') {
   const data = { postId, isOnlyPublisher: 1, showOrderType: 2 }
@@ -302,6 +314,7 @@ export async function postDetail(postId, token = '') {
       nickname: String(inner?.userName || inner?.user?.userName || inner?.user?.nickName || ''),
       created: Math.floor(Number(inner?.createTimestamp || inner?.createdAt || 0) / 1000) || 0,
       images: imgs,
+      text: extractContentText(inner?.postContent || d?.postContent || []).join('').slice(0, 4000),
     },
   }
 }

@@ -341,6 +341,13 @@ pgr_guide_authors: '10008124'
 pgr_guide_keywords: '攻略,一图流,养成'
 #黑卡预估来源帖（伊甸作战室 版本奖励资源统计）；pgr黑卡预估 直接发该帖图片
 pgr_estimate_post: '1567581776133042176'
+#战双兑换码：pgr兑换码 搜库街区兑换码相关帖（不需要绑定）；关键词/置顶帖可配
+pgr_redeem_enable: true
+pgr_redeem_keywords: '前瞻兑换码'
+#置顶指定帖子 postId（逗号分隔），优先展示其图片/文字码；留空只搜关键词
+pgr_redeem_pin: ''
+#已知/确认的最新兑换码（逗号分隔）：粘连时按这些精确匹配；留空仅靠自动提取
+pgr_redeem_known: ''
 
 #原神/星铁深渊速报图片仓库（每行一个，留空用默认Abyss仓库）
 abyss_report_repos: |-

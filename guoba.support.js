@@ -501,6 +501,70 @@ export const supportGuoba = () => {
       },
       {
         component: 'SOFT_GROUP_BEGIN',
+        label: '战双攻略源 / 兑换码',
+      },
+      {
+        field: 'pgr_guide_enable',
+        label: '战双攻略 开关',
+        helpMessage: 'pgr攻略 / pgr角色攻略 / pgr角色一图流：按角色名搜库街区战双分区攻略帖合并转发',
+        component: 'Switch',
+      },
+      {
+        field: 'pgr_guide_forward',
+        label: '攻略/兑换码 发送方式',
+        helpMessage: 'on=合并转发（不刷屏）；off=逐条发送',
+        component: 'RadioGroup',
+        componentProps: {
+          options: [
+            { label: '合并转发', value: 'on' },
+            { label: '逐条发送', value: 'off' },
+          ],
+        },
+      },
+      {
+        field: 'pgr_guide_authors',
+        label: '攻略默认作者 userId',
+        helpMessage: '多个用逗号分隔；优先只在这些作者的帖子里找，找不到回退全网。默认天照yeah(10008124)，留空=全网',
+        component: 'Input',
+      },
+      {
+        field: 'pgr_guide_keywords',
+        label: '攻略搜索关键词',
+        helpMessage: '按「角色名 + 关键词」搜索，逗号分隔，如 攻略,一图流,养成',
+        component: 'Input',
+      },
+      {
+        field: 'pgr_estimate_post',
+        label: '黑卡预估来源帖 postId',
+        helpMessage: 'pgr黑卡预估 直接转发该帖图片；默认伊甸作战室版本奖励资源统计，版本更新后改这里',
+        component: 'Input',
+      },
+      {
+        field: 'pgr_redeem_enable',
+        label: '战双兑换码 开关',
+        helpMessage: 'pgr兑换码：搜库街区「前瞻兑换码」帖，取最新官方版本前瞻帖，提取兑换码',
+        component: 'Switch',
+      },
+      {
+        field: 'pgr_redeem_keywords',
+        label: '兑换码搜索关键词',
+        helpMessage: '默认「前瞻兑换码」；按标题含 战双+前瞻+兑换码+有效期 选最新官方帖',
+        component: 'Input',
+      },
+      {
+        field: 'pgr_redeem_pin',
+        label: '兑换码置顶帖 postId（可选）',
+        helpMessage: '填了就优先用这条帖（逗号分隔多个），留空则按关键词自动选最新前瞻帖',
+        component: 'Input',
+      },
+      {
+        field: 'pgr_redeem_known',
+        label: '兑换码已知码（可选）',
+        helpMessage: '正文里多个码粘连无法自动拆分时，把这些码填进来（逗号分隔）精确拆出；平时留空',
+        component: 'Input',
+      },
+      {
+        component: 'SOFT_GROUP_BEGIN',
         label: '过码（撞米游社风控 1034 时用）',
       },
       {
@@ -1681,6 +1745,15 @@ export const supportGuoba = () => {
         custom_guide_sr_index: cfg.custom_guide_sr_index || '',
         custom_guide_zzz_uid: cfg.custom_guide_zzz_uid || '',
         custom_guide_zzz_index: cfg.custom_guide_zzz_index || '',
+        pgr_guide_enable: cfg.pgr_guide_enable !== false,
+        pgr_guide_forward: cfg.pgr_guide_forward || 'on',
+        pgr_guide_authors: cfg.pgr_guide_authors ?? '10008124',
+        pgr_guide_keywords: cfg.pgr_guide_keywords || '攻略,一图流,养成',
+        pgr_estimate_post: cfg.pgr_estimate_post || '1567581776133042176',
+        pgr_redeem_enable: cfg.pgr_redeem_enable !== false,
+        pgr_redeem_keywords: cfg.pgr_redeem_keywords || '前瞻兑换码',
+        pgr_redeem_pin: cfg.pgr_redeem_pin || '',
+        pgr_redeem_known: cfg.pgr_redeem_known || '',
         abyss_report_repos: cfg.abyss_report_repos || 'https://cnb.cool/JIUXJIU/Abyss/-/git/raw/main\nhttps://cnb.cool/JIUXJIU/AbyssBeta/-/git/raw/main',
         abyss_report_gs_version: cfg.abyss_report_gs_version || '',
         abyss_report_sr_version: cfg.abyss_report_sr_version || '',
@@ -1748,6 +1821,8 @@ export const supportGuoba = () => {
         meme_forceSharp: data.meme_forceSharp,
         meme_masterProtectDo: data.meme_masterProtectDo,
         abyss_report_sr_invasion: data.abyss_report_sr_invasion,
+        pgr_guide_enable: data.pgr_guide_enable,
+        pgr_redeem_enable: data.pgr_redeem_enable,
       }
       /* 数据模式单独处理：只认 official / test 两个值，其它一律当正式服。
          之前这个字段只在群指令里写盘，锅巴面板改完存不进去 ——
@@ -1980,6 +2055,13 @@ export const supportGuoba = () => {
       yaml.set(_path + 'config.yaml', 'custom_guide_sr_index', String(data.custom_guide_sr_index || '').trim())
       yaml.set(_path + 'config.yaml', 'custom_guide_zzz_uid', String(data.custom_guide_zzz_uid || '').trim())
       yaml.set(_path + 'config.yaml', 'custom_guide_zzz_index', String(data.custom_guide_zzz_index || '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_guide_forward', data.pgr_guide_forward === 'off' ? 'off' : 'on')
+      yaml.set(_path + 'config.yaml', 'pgr_guide_authors', String(data.pgr_guide_authors ?? '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_guide_keywords', String(data.pgr_guide_keywords || '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_estimate_post', String(data.pgr_estimate_post || '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_redeem_keywords', String(data.pgr_redeem_keywords || '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_redeem_pin', String(data.pgr_redeem_pin || '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_redeem_known', String(data.pgr_redeem_known || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_repos', String(data.abyss_report_repos || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_gs_version', String(data.abyss_report_gs_version || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_sr_version', String(data.abyss_report_sr_version || '').trim())

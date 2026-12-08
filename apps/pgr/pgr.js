@@ -39,6 +39,7 @@ const HELP = [
   '  pgr签到信息              查询今天两项签到状态',
   '  pgr自动签到 [开/关]      查看或切换本账号每日自动签到',
   '  pgr攻略 <角色名>         搜库街区社区攻略帖并合并转发',
+  '  pgr兑换码                聚合最新战双兑换码相关帖',
 ].join('\n')
 
 /** 帮助图分组数据：按「绑定 / 账号 / 养成 / 签到」归类，供 resources/pgr_help 模板渲染 */
@@ -77,6 +78,7 @@ const HELP_GROUPS = [
     code: '05', name: '攻略', en: 'GUIDE', tone: 'cyan',
     items: [
       { key: 'pgr攻略 <角色名>', desc: '搜库街区社区攻略帖并合并转发' },
+      { key: 'pgr兑换码', desc: '聚合最新兑换码相关帖（含前瞻码）' },
     ],
   },
 ]
@@ -167,6 +169,9 @@ export class pgr extends plugin {
       if (m1 && m1[1].trim()) return this.guide(m1[1].trim())
       if (m2 && m2[1].trim()) return this.guide(m2[1].trim())
     }
+
+    // 兑换码不需要绑定账号
+    if (/^(兑换码|兑换|最新兑换码|礼包码|cdk)$/i.test(rest)) return this.redeem()
 
     if (!binding?.token) return this.reply(`还没有绑定战双账号。\n请发送「pgr绑定 <token>」绑定（可先看「pgr帮助」）。`)
     if (/^(签到信息|签到状态)$/.test(rest)) return this.signInfo(binding)
@@ -696,6 +701,160 @@ export class pgr extends plugin {
       more: all.length > roles.length,
       roles,
     }, text)
+  }
+
+  /** pgr兑换码：搜库街区战双区「兑换码/前瞻兑换」帖子，汇总正文里的文字码 + 近期相关帖 */
+  async redeem() {
+    const cfg = config() || {}
+    if (cfg.pgr_redeem_enable === false) return this.reply('兑换码查询已关闭（锅巴「战双攻略源」里可开启）')
+    const kws = String(cfg.pgr_redeem_keywords || '前瞻兑换码,兑换码,礼包码,直播兑换码')
+      .split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+    const pinIds = String(cfg.pgr_redeem_pin || '').split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+    // 已知/确认的最新兑换码（可选）：粘连无法自动拆分时，按这些已知码在正文里精确匹配
+    const knownCodes = String(cfg.pgr_redeem_known || '').split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+
+    await this.reply('正在获取最新兑换码，请稍后…', true, { recallMsg: 60 })
+
+    const seen = new Set()
+    const posts = []
+    // 1) 置顶指定帖子优先
+    for (const pid of pinIds) {
+      try {
+        const d = await api.postDetail(pid, '')
+        if (d.ok && d.data) { seen.add(pid); posts.push(d.data) }
+      } catch { /* ignore */ }
+    }
+    // 2) 没有指定置顶帖时，才关键词搜索「最新」帖（只保留发布时间最新的一篇，避免混入旧版本码）
+    if (!posts.length) {
+      try {
+        const cand = []
+        for (const kw of kws) {
+          const r = await api.searchPosts({ keyword: kw, pageIndex: 1, pageSize: 20 }, '')
+          if (!r.ok) continue
+          for (const p of r.data || []) {
+            const t = p.title || ''
+            // 只认「前瞻兑换码」正式帖（标题含 前瞻 + 兑换码/兑换），排除玩家随手发的「多的兑换码」等杂帖
+            if (!/前瞻/.test(t) || !/(兑换码|兑换|礼包码|激活码)/.test(t)) continue
+            cand.push(p)
+          }
+        }
+        // 优先：标题含「战双 + 前瞻兑换码 + 有效期」的官方版本前瞻帖（如「战双七周年前瞻兑换码（有效期至2026.12.16）」）
+        //  这类帖标题格式最规范、信息最全；没有则回退到其它「前瞻兑换码」帖
+        cand.sort((a, b) => (b.created || 0) - (a.created || 0))
+        cand.sort((a, b) => {
+          const score = (x) => {
+            const t = x.title || ''
+            let sc = 0
+            if (/战双/.test(t)) sc += 2
+            if (/有效期/.test(t)) sc += 2
+            if (/\d{4}[.\-/年]/.test(t)) sc += 1
+            if (/前瞻兑换码/.test(t)) sc += 1
+            return sc
+          }
+          return score(b) - score(a) // 同分时保持上面的时间倒序
+        })
+        for (const p of cand) {
+          if (seen.has(p.postId)) continue
+          let detail = p
+          try { const d = await api.postDetail(p.postId, ''); if (d.ok) detail = d.data } catch { /* ignore */ }
+          if ((detail.text || '').trim() || (detail.title || '').match(/兑换|码/)) { seen.add(p.postId); posts.push(detail); break }
+        }
+      } catch (err) {
+        logger.warn?.(`[HoYoGet][pgr] 兑换码搜索失败：${err?.message || err}`)
+      }
+    }
+
+    if (!posts.length) return this.reply('暂时没找到兑换码相关帖，请稍后再试，或在锅巴「战双攻略源」配置 pgr_redeem_pin 指定帖子。', true)
+
+    // 从正文/标题提取疑似兑换码：8-20 位字母数字（含至少 2 位数字），过滤常见词
+    // 兑换码样式：字母+数字混合，8~20 位；粘连的（如 HAPPY7BIRTHDAYGRAYRAVEN1205）按「字母/数字块」拆分
+    const SPLIT_RE = /[A-Za-z]+\d+|\d+[A-Za-z]+|[A-Za-z]+/g
+    const isValidCode = (c) => c.length >= 8 && c.length <= 20 && /[A-Za-z]/.test(c) && /\d/.test(c)
+    const splitRun = (run) => {
+      // 先直接当一整个码（长度合规就优先整块，避免把一个正常码拆坏）
+      if (isValidCode(run)) return [run]
+      // 太长则按字母/数字块重组：相邻块拼到 8~20 且含字母数字就作为一个码
+      const pieces = run.match(SPLIT_RE) || []
+      const out = []
+      let cur = ''
+      for (const piece of pieces) {
+        if (!cur) { cur = piece; continue }
+        const cand = cur + piece
+        if (cand.length <= 20) { cur = cand }
+        else { if (isValidCode(cur)) out.push(cur); cur = piece }
+      }
+      if (isValidCode(cur)) out.push(cur)
+      // 拆不出有效码就丢弃（避免把粘连长串当成一个码）；正常码在上面的 isValidCode 已直接返回
+      return out
+    }
+    const codeRe = /\b([A-Za-z0-9]{8,40})\b/g
+    const black = /^(?:\d{4,}|w+)$/
+    // 有效期提取：有效期至 2026.12.16 / 2026年12月16日 / 2026-12-16
+    const expiryRe = /有效期[至到]?\s*(\d{4})\s*[年.\-/]\s*(\d{1,2})\s*[月.\-/]\s*(\d{1,2})/
+    const parseExpiry = (post) => {
+      for (const t of [post.title || '', post.text || '']) {
+        const m = t.match(expiryRe)
+        if (m) {
+          const [, y, mo, d] = m
+          return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`
+        }
+      }
+      return ''
+    }
+    const codes = []
+    const codeSeen = new Map() // code -> 有效期
+    // 本批前瞻码常见于同一期，记录全批最新有效期做兜底
+    let batchExpiry = ''
+    for (const post of posts) {
+      const exp = parseExpiry(post)
+      if (exp && exp > batchExpiry) batchExpiry = exp
+      const text = `${post.title || ''}\n${post.text || ''}`
+      // 已知码优先（解决正文里码粘连无法自动拆分的情况）
+      for (const kc of knownCodes) {
+        if (!text.includes(kc)) continue
+        if (codeSeen.has(kc)) { if (!codeSeen.get(kc) && exp) codeSeen.set(kc, exp); continue }
+        codeSeen.set(kc, exp)
+        codes.push(kc)
+      }
+      let m
+      while ((m = codeRe.exec(text))) {
+        const run = m[1]
+        // 若这段包含了已知码（粘连串），只认 known 精确拆分，跳过整串
+        if (knownCodes.some(kc => run.includes(kc))) continue
+        for (const c of splitRun(run)) {
+          if (black.test(c)) continue
+          if (!/[A-Za-z]/.test(c) || !/\d/.test(c)) continue
+          if (codeSeen.has(c)) { if (!codeSeen.get(c) && exp) codeSeen.set(c, exp); continue }
+          codeSeen.set(c, exp)
+          codes.push(c)
+        }
+      }
+    }
+    // 兜底：没拿到有效期的码，用本批最新有效期（前瞻码同期同效）
+    if (batchExpiry) for (const c of codes) if (!codeSeen.get(c)) codeSeen.set(c, batchExpiry)
+
+    // 全部内容走一个合并转发（避免刷屏）；合并记录里每个兑换码 / 每篇帖子都是独立节点
+    const nodes = []
+    if (codes.length) {
+      nodes.push(['【战双前瞻兑换码】有效期内兑换码，日期与码分开各一条'])
+      for (const c of codes.slice(0, 15)) {
+        const exp = codeSeen.get(c)
+        // 日期一条、兑换码一条，各自独立节点/消息，互不粘连，方便单独复制
+        nodes.push([exp ? `有效期至 ${exp}` : '未知有效期'])
+        nodes.push([c])
+      }
+    } else {
+      nodes.push(['暂未在帖子正文里提取到文字兑换码，下方为近期兑换码相关帖（码可能在图片/原帖里）'])
+    }
+    nodes.push(['【战双兑换码相关帖】'])
+    for (const p of posts.slice(0, 6)) {
+      const t = p.title ? p.title.slice(0, 40) : '兑换码帖'
+      const date = p.created ? `（${new Date(p.created * 1000).toLocaleDateString('zh-CN')}）` : ''
+      const link = p.postId ? `https://www.kurobbs.com/postDetail.html?postId=${p.postId}` : ''
+      const line = [`${t}${date}`, link].filter(Boolean).join('\n')
+      nodes.push([line])
+    }
+    return this.e.reply(await makeForwardMsg(this.e, nodes, '战双最新兑换码'))
   }
 
   async sign(binding) {
