@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}calendar/activity.css">
+</head>
+<body class="game-{{game}}" {{sys.scale}}>
+  <main class="activity-calendar" id="container">
+    <header class="calendar-head">
+      <img class="game-icon" src="{{ppath}}game_icons/{{game}}.webp" alt="" onerror="this.remove()">
+      <div class="head-copy">
+        <div class="eyebrow">米游社战绩 · 个人活动日历</div>
+        <h1>{{gameCn}}活动日历</h1>
+        <div class="updated">UID {{uid}}{{if serverName}} · {{serverName}}{{/if}}{{if version}} · v{{version}}{{/if}}　更新于 {{nowText}}</div>
+      </div>
+      <div class="summary">
+        <div><b>{{active}}</b><span>进行中</span></div>
+        <div><b>{{upcoming}}</b><span>即将开始</span></div>
+      </div>
+    </header>
+
+    {{if pools.length}}
+    <section class="calendar-section">
+      <div class="section-heading"><h2>祈愿 / 跃迁</h2><span>{{poolCount}} 项</span></div>
+      <div class="pool-grid">
+        {{each pools item}}
+        <article class="pool-card {{item.status}}">
+          <div class="pool-head">
+            <span class="pool-kind">{{item.typeLabel}}</span>
+            {{if item.version}}<span class="pool-ver">v{{item.version}}</span>{{/if}}
+            <span class="pool-state {{item.status}}">{{item.statusText}}</span>
+          </div>
+          <div class="pool-members">
+            {{each item.members m}}
+            <div class="member {{m.grade}}">
+              <div class="member-icon" style="background-image:url('{{m.icon}}')">
+                <span class="member-rank">{{m.rankText}}</span>
+              </div>
+              <div class="member-name">{{m.name}}</div>
+            </div>
+            {{/each}}
+          </div>
+          <div class="pool-foot">
+            <span class="period">{{item.period}}</span>
+            <span class="countdown">{{item.countdownText}}</span>
+          </div>
+        </article>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    {{if activities.length}}
+    <section class="calendar-section">
+      <div class="section-heading"><h2>限时活动</h2><span>{{activityCount}} 项</span></div>
+      <div class="activity-list">
+        {{each activities item}}
+        <article class="activity-row {{item.status}}">
+          <div class="activity-copy">
+            <div class="activity-title-line">
+              <h3>{{item.title}}</h3>
+              {{if item.typeLabel}}<span class="activity-tag">{{item.typeLabel}}</span>{{/if}}
+            </div>
+            <div class="period">{{item.period}}</div>
+          </div>
+          <div class="activity-meta">
+            {{if item.progressText}}<span class="progress">进度 {{item.progressText}}</span>{{/if}}
+            {{if item.rewards.length}}
+            <div class="rewards">
+              {{each item.rewards r}}
+              <span class="reward">
+                {{if r.icon}}<img src="{{r.icon}}" alt="" onerror="this.remove()">{{/if}}
+                <b>{{r.name}}{{if r.num}}×{{r.num}}{{/if}}</b>
+              </span>
+              {{/each}}
+            </div>
+            {{/if}}
+          </div>
+          <div class="activity-status">
+            <span class="state {{item.status}}">{{item.statusText}}</span>
+            <span class="countdown">{{item.countdownText}}</span>
+          </div>
+        </article>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    {{if !pools.length && !activities.length}}<div class="empty">暂无个人活动日历数据</div>{{/if}}
+
+    <footer>
+      <span class="source">数据来源：米游社战绩 · 需本人 CK</span>
+    </footer>
+  </main>
+</body>
+</html>
