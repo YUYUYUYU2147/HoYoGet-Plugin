@@ -327,6 +327,19 @@ custom_guide_sr_index: ''
 custom_guide_zzz_uid: ''
 custom_guide_zzz_index: ''
 
+#战双攻略源（库街区社区帖子搜索）
+#发指令：pgr攻略 <角色名> / 战双攻略 <角色名>（pgr / 战双 / 帕弥什 前缀均可）
+#开启后按「角色名 攻略」搜库街区战双分区帖子，取帖内图集合并转发
+pgr_guide_enable: true
+#合并转发模式：on=合并转发(带标题)，off=逐条拼接(不带标题)
+pgr_guide_forward: on
+#自定义攻略源（可选）：填作者 userId（多个用逗号分隔），优先只在这些人的帖子里找；
+#这些人没有该角色攻略时再回退全网搜索。留空=全网搜索
+#默认：天照yeah(10008124) —— 战双实战论系列角色攻略一图流作者
+pgr_guide_authors: '10008124'
+#自定义搜索关键词前缀（可选）：默认“角色名 攻略”，可改成“角色名 一图流”等，多个用逗号分隔
+pgr_guide_keywords: '攻略,一图流,养成'
+
 #原神/星铁深渊速报图片仓库（每行一个，留空用默认Abyss仓库）
 abyss_report_repos: |-
   https://cnb.cool/JIUXJIU/Abyss/-/git/raw/main

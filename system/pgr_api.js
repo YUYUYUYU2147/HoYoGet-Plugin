@@ -237,4 +237,75 @@ export async function verifyToken(token) {
   return { ok: true, roles: r.data }
 }
 
+/* ===== 社区攻略（库街区帖子搜索 + 帖子详情） ===== */
+
+/** 社区帖子搜索/详情接口的头：需要 source=android + devcode + version + origin，缺则 102 */
+function communityHeaders(token) {
+  return {
+    'Content-Type': CONTENT_TYPE,
+    source: 'android',
+    'User-Agent': UA,
+    devcode: `127.0.0.1, ${UA}`,
+    version: '2.2.0',
+    origin: 'https://web-static.kurobbs.com',
+    referer: 'https://web-static.kurobbs.com/',
+    'x-requested-with': 'com.kurogame.kjq',
+    ...(token ? { token } : {}),
+  }
+}
+
+/** 社区帖子搜索：POST /forum/search/v2/post，gameId=2。匿名（无 token）即可搜 */
+export async function searchPosts({ keyword = '', pageIndex = 1, pageSize = 20, userId = '' } = {}, token = '') {
+  const data = { gameId: GAME_ID, keyword, pageIndex, pageSize }
+  if (userId) data.userId = userId
+  const r = await post(`${BASE}/forum/search/v2/post`, data, token, { headers: communityHeaders(token) })
+  if (!r.ok) return r
+  const raw = r.data?.postList || r.data?.list || r.data?.records || []
+  const items = (Array.isArray(raw) ? raw : []).map((p) => ({
+    postId: String(p?.postId || ''),
+    title: String(p?.postTitle || p?.subject || '').replace(/<\/?em>/g, ''),
+    userId: String(p?.userId || ''),
+    nickname: String(p?.userName || ''),
+    created: Math.floor(Number(p?.createTimestamp || p?.createShowTimestamp || 0) / 1000) || 0,
+    images: (Array.isArray(p?.imgContent) ? p.imgContent : []).map(i => (typeof i === 'string' ? i : i?.url)).filter(Boolean),
+  })).filter((x) => x.postId)
+  return { ok: true, code: 200, msg: '', data: items, hasNext: !!r.data?.hasNext }
+}
+
+/** 从帖子富文本 postContent 树里提取正文图片 URL（排除 banner） */
+function extractContentImages(node, out = []) {
+  if (Array.isArray(node)) { node.forEach(n => extractContentImages(n, out)); return out }
+  if (node && typeof node === 'object') {
+    for (const [k, v] of Object.entries(node)) {
+      if ((k === 'img' || k === 'url' || k === 'image') && typeof v === 'string'
+        && /^https?:/.test(v) && /\/forum\//.test(v)) out.push(v)
+      else extractContentImages(v, out)
+    }
+  }
+  return out
+}
+
+/** 帖子详情：POST /forum/getPostDetail，取 postDetail 正文图集 */
+export async function postDetail(postId, token = '') {
+  const data = { postId, isOnlyPublisher: 1, showOrderType: 2 }
+  const r = await post(`${BASE}/forum/getPostDetail`, data, token, { headers: communityHeaders(token) })
+  if (!r.ok) return r
+  const d = r.data || {}
+  const inner = d.postDetail || d.post || d
+  const fromContent = extractContentImages(inner?.postContent || d?.postContent || [])
+  const imgs = [...new Set(fromContent)]
+  return {
+    ok: true, code: 200, msg: '',
+    data: {
+      postId: String(inner?.id || inner?.postId || postId),
+      title: String(inner?.postTitle || inner?.subject || '').replace(/<\/?em>/g, ''),
+      nickname: String(inner?.userName || inner?.user?.userName || inner?.user?.nickName || ''),
+      created: Math.floor(Number(inner?.createTimestamp || inner?.createdAt || 0) / 1000) || 0,
+      images: imgs,
+    },
+  }
+}
+
 export { URLS, GAME_ID }
+
+

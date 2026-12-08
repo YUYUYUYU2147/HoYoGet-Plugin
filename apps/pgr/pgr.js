@@ -1,4 +1,4 @@
-import { pluginPriority, yaml, render } from '#HoYoGet'
+import { pluginPriority, yaml, render, config, makeForwardMsg, oldPostWarn } from '#HoYoGet'
 import * as api from '../../system/pgr_api.js'
 import { getBinding, setBinding, delBinding, patchBinding, listBindings } from '../../system/pgr_store.js'
 
@@ -15,6 +15,7 @@ const HELP = [
   '  pgr签到                  战双游戏签到 + 库街区社区签到',
   '  pgr签到信息              查询今天两项签到状态',
   '  pgr自动签到 [开/关]      查看或切换本账号每日自动签到',
+  '  pgr攻略 <角色名>         搜库街区社区攻略帖并合并转发',
 ].join('\n')
 
 /** 帮助图分组数据：按「绑定 / 账号 / 养成 / 签到」归类，供 resources/pgr_help 模板渲染 */
@@ -48,6 +49,12 @@ const HELP_GROUPS = [
       { key: 'pgr签到', desc: '战双游戏签到 + 库街区社区签到' },
       { key: 'pgr签到信息', desc: '查询今天两项签到状态与连签天数' },
       { key: 'pgr自动签到 开/关', desc: '切换本账号每日自动签到' },
+    ],
+  },
+  {
+    code: '05', name: '攻略', en: 'GUIDE', tone: 'cyan',
+    items: [
+      { key: 'pgr攻略 <角色名>', desc: '搜库街区社区攻略帖并合并转发' },
     ],
   },
 ]
@@ -131,6 +138,13 @@ export class pgr extends plugin {
     if (!rest || /^(帮助|help|用法)$/i.test(rest)) return this.help()
     if (/^绑定/.test(rest)) return this.bind(rest.replace(/^绑定\s*/, ''))
     if (/^(解绑|删除绑定|取消绑定)$/.test(rest)) return this.unbind()
+    // 攻略不需要绑定账号，先于绑定校验。支持「pgr攻略 角色」与「pgr角色攻略」两种写法
+    if (config()?.pgr_guide_enable !== false) {
+      const m1 = rest.match(/^攻略\s*(.+)$/)          // pgr攻略 露西亚
+      const m2 = rest.match(/^(.+?)\s*(攻略|一图流)$/) // pgr露西亚攻略
+      if (m1 && m1[1].trim()) return this.guide(m1[1].trim())
+      if (m2 && m2[1].trim()) return this.guide(m2[1].trim())
+    }
 
     if (!binding?.token) return this.reply(`还没有绑定战双账号。\n请发送「pgr绑定 <token>」绑定（可先看「pgr帮助」）。`)
     if (/^(签到信息|签到状态)$/.test(rest)) return this.signInfo(binding)
@@ -180,6 +194,79 @@ export class pgr extends plugin {
       logger.error?.(`[HoYoGet][pgr] ${tpl} 渲染失败：${err?.stack || err?.message || err}`)
       return this.reply(typeof fallback === 'function' ? fallback() : fallback)
     }
+  }
+
+  /**
+   * 战双攻略：搜库街区战双分区帖子（gameId=2），取帖内图集合并转发。
+   * 自定义攻略源：pgr_guide_authors(作者 userId)、pgr_guide_keywords(关键词模板)。
+   */
+  async guide(name) {
+    if (!name) return this.reply('用法：pgr攻略 <角色名>')
+    const cfg = config() || {}
+    const authors = String(cfg.pgr_guide_authors || '').split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+    const kwTpls = String(cfg.pgr_guide_keywords || '攻略,一图流,养成').split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)
+    // 搜索关键词：每个模板拼成「角色名 模板」，如「露西亚 攻略」
+    const keywords = kwTpls.length ? kwTpls.map(t => `${name} ${t}`.trim()) : [`${name} 攻略`]
+
+    await this.reply(`正在搜索「${name}」攻略，请稍后…`, true, { recallMsg: 60 })
+
+    // 收集候选帖子：配置了作者时优先只看这些作者，找不到再回退全网
+    const collect = async (onlyAuthors) => {
+      const seen = new Set()
+      const out = []
+      for (const kw of keywords) {
+        const r = await api.searchPosts({ keyword: kw, pageIndex: 1, pageSize: 20 }, '')
+        if (!r.ok) continue
+        for (const post of r.data || []) {
+          if (seen.has(post.postId)) continue
+          if (onlyAuthors && !authors.includes(String(post.userId))) continue
+          if (post.title && !post.title.includes(name)) continue
+          seen.add(post.postId)
+          out.push(post)
+          if (out.length >= 4) break
+        }
+        if (out.length >= 4) break
+      }
+      return out
+    }
+    let picked = []
+    try {
+      if (authors.length) picked = await collect(true)
+      if (!picked.length) picked = await collect(false)
+    } catch (err) {
+      logger.warn?.(`[HoYoGet][pgr] 攻略搜索失败：${err?.message || err}`)
+    }
+
+    if (!picked.length) {
+      return this.reply(`未找到「${name}」的攻略帖子。可确认角色名，或在锅巴「战双攻略源」配置作者/关键词。`, true)
+    }
+
+    // 拉详情取图集
+    const nodes = []
+    for (const post of picked) {
+      let images = post.images
+      if (!images?.length) {
+        const d = await api.postDetail(post.postId, '')
+        if (d.ok) images = d.data.images
+      }
+      images = (images || []).filter(Boolean).slice(0, 9)
+      if (!images.length) continue
+      const lines = [post.nickname ? `作者：${post.nickname}` : '', post.title || `${name} 攻略`].filter(Boolean)
+      if (post.created) lines.push(`发布：${new Date(post.created * 1000).toLocaleString('zh-CN', { hour12: false })}${oldPostWarn?.(post.created) || ''}`)
+      lines.push(`原帖：https://www.kurobbs.com/postDetail/${post.postId}`)
+      const segs = images.map(u => segment.image(u))
+      nodes.push([lines.join('\n'), segs[0]])
+      for (const seg of segs.slice(1)) nodes.push([seg])
+      if (nodes.length >= 12) break
+    }
+
+    if (!nodes.length) return this.reply(`找到「${name}」相关帖子，但未取到图片，请稍后重试。`, true)
+    if (cfg.pgr_guide_forward === 'off') {
+      for (const item of nodes) await this.e.reply(item)
+    } else {
+      await this.e.reply(await makeForwardMsg(this.e, nodes, `「${name}」攻略来啦~`))
+    }
+    return true
   }
 
   async bind(arg) {
