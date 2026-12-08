@@ -2401,10 +2401,29 @@ export class Wiki extends plugin {
       }
     }
     // 本地 yaml 没命中时，用喵喵插件的武器别名表兜底（仅原神/星铁，ZZZ/BH3 走各自流程）
+    const gameKey = isSr ? 'sr' : 'gs';
+    const weaponAlias = async alias => {
+      for (const [formal, list] of Object.entries(wq_name)) {
+        if (Array.isArray(list) && list.includes(alias)) return formal;
+      }
+      return await miaoResolve(alias, 'weapon', gameKey);
+    };
     let wq = Object.keys(wq_name).includes(name) ? name : '';
     if (!wq && !isZZZ && !isBH3) {
-      const miao = await miaoResolve(name, 'weapon', isSr ? 'sr' : 'gs');
-      if (miao) wq = miao;
+      wq = await weaponAlias(name);
+      /* 「冰神专武」这类写法：角色别名（冰神 → 安娜丝塔夏）不在武器别名表里，
+         先用角色别名还原正式角色名，再按「正式角色名专武」查武器别名
+         （安娜丝塔夏专武 → 银昼）。火神专武这种已登记在 wqname.yaml 的不受影响。 */
+      if (!wq) {
+        const rolePart = String(name).match(/^(.+?)(?:的)?(?:专武|专属武器)$/)?.[1]?.trim();
+        if (rolePart) {
+          const roleName = await miaoResolve(rolePart, 'char', gameKey);
+          if (roleName) {
+            wq = await weaponAlias(`${roleName}专武`)
+              || await weaponAlias(`${roleName}专属武器`);
+          }
+        }
+      }
     }
     /* 别名表只做别名归一，不再当准入门槛 —— 和 syw_yiqi 里那条注释同一个道理。
        gz_names.yaml 只有 157 条，而星铁光锥实测 172 个，缺 15 个：
@@ -2428,8 +2447,35 @@ export class Wiki extends plugin {
       // 类型要透传给 detail：nanoka 的详情文件按类型分目录（光锥 lightcone / 武器 weapon），
       // 不传就一律按 character 去取，光锥 id 必然 404（见 mys.js nanoka_detail 注释）。
       const wtype = isZZZ ? 'wq' : isBH3 ? 'wq' : isSr ? 'gz' : 'wq';
-      const { id } = await mys.data(wq, wtype, isSr, isZZZ, isBH3);
-      if (!id) return false;
+      const ret = await mys.data(wq, wtype, isSr, isZZZ, isBH3);
+      const id = ret?.id;
+      if (!id) {
+        /* 官方 Wiki/Bwiki 还没收录的新武器（如 7.3 的银昼）：用本地 miao
+           meta 的 id 去 nanoka 取详情，再走 nanoka 渲染器。否则
+           「冰神专武」解析到银昼后仍会卡在「没有找到」。 */
+        if (!isZZZ && !isBH3) {
+          try {
+            const models = await miaoModels();
+            const local = models?.Weapon?.get(wq, gameKey);
+            const localId = local?.id;
+            if (localId) {
+              const nanoka = await mys.nanoka_detail(localId, isSr, wtype);
+              if (nanoka?.content) {
+                if (isSr) {
+                  this.sr_gz_nanoka_pictures(e, nanoka);
+                } else {
+                  const done = await this.gs_wq_nanoka_pictures(e, nanoka);
+                  if (done === false || done == null) return false;
+                }
+                return true;
+              }
+            }
+          } catch (err) {
+            logger.debug?.(`[HoYoGet][图鉴] 武器「${wq}」nanoka 兜底失败: ${err?.message || err}`);
+          }
+        }
+        return false;
+      }
       let data = await mys.detail(id, isSr, isZZZ, isBH3, false, wtype);
       // 详情取不到（Bwiki 限流 567、或该条目 Bwiki 没收）就干净返回 false，
       // 让调用方走「没有找到」的提示，而不是把 null 丢进渲染器。
