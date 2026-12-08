@@ -240,8 +240,36 @@ async function ensureCopyright(tplFile) {
       Renderer.html[tplFile] = html
     }
     // 模板已有版权/页脚（copy、copyright、footer、from 米哈游）就不再注入
-    if (/copy\(\)|copyright-from|class=["'][^"']*copyright|class=["'][^"']*hoyoget-copyright|from\s*米哈游|\{\{\s*footer\s*\}\}/i.test(html)) return
+    if (/copy\(\)|copyright-from|class=["'][^"']*copyright|class=["'][^"']*hoyoget-copyright|from\s*米哈游|\{\{\s*footer\s*\}\}|\{\{\s*include\s+[^}]*footer/i.test(html)) return
     if (!/<\/body>/i.test(html)) return
+    /* 优先注入到 #container 内。渲染器截图时优先取 #container，旧逻辑统一塞在
+       </body> 前，对带 #container 的模板等于没注入（截图里根本看不到版权）。
+       按同名标签深度找到容器的闭合标签，再把统一居中版权放在它前面。 */
+    const container = html.match(/<(main|div)\b[^>]*\bid=["']container["'][^>]*>/i)
+    if (container) {
+      const tag = container[1]
+      const tagRe = new RegExp(`<${tag}\\b[^>]*>|</${tag}\\s*>`, 'gi')
+      tagRe.lastIndex = container.index
+      let depth = 0
+      let insertAt = -1
+      let matched
+      while ((matched = tagRe.exec(html))) {
+        if (matched[0][1] === '/') {
+          depth--
+          if (depth === 0) {
+            insertAt = matched.index
+            break
+          }
+        } else {
+          depth++
+        }
+      }
+      if (insertAt >= 0) {
+        Renderer.html[tplFile] = html.slice(0, insertAt) + `${COPYRIGHT_FOOTER_HTML}\n` + html.slice(insertAt)
+        globalThis.logger?.debug?.(`[HoYoGet][render] 已为 ${String(tplFile).split('/resources/')[1] || tplFile} 补上版权注释（#container 内）`)
+        return
+      }
+    }
     Renderer.html[tplFile] = html.replace(/<\/body>/i, `${COPYRIGHT_FOOTER_HTML}\n</body>`)
     globalThis.logger?.debug?.(`[HoYoGet][render] 已为 ${String(tplFile).split('/resources/')[1] || tplFile} 补上版权注释`)
   } catch (err) {
