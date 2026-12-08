@@ -13,7 +13,7 @@ try { fs.appendFileSync('./plugins/HoYoGet-Plugin/temp/hot_reload.log', `${new D
    逼近这个上限，因此把像素密度封顶在 2.0 倍（约 2800px 宽），并压制
    sharp 的常驻缓存与并发，避免单张图把进程推到重启。
    QQ 服务端对图片消息会缩到 1600px 宽，2800px 冗余量已经够用。 */
-const MAX_DSF = 2
+const MAX_DSF = 3
 // QQ NT 对 rich media 的实际可传体积低于 4 MB；排期长图常落在 3.6~3.8 MB，
 // 仍会被服务端拒绝，因此在发送前把图片收口到 3 MB 以内。
 const SHRINK_MAX_BYTES = 3 * 1024 * 1024

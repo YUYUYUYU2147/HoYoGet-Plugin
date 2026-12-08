@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_index.css">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/home.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-index" id="container">
+    <div class="scanline"></div>
+
+    <header class="hero">
+      {{if avatar}}<div class="hero-ring"><img src="{{avatar}}" alt="" onerror="this.remove()"></div>{{else}}<div class="hero-ring"><img src="{{ppath}}pgr_help/brand/kurobbs.png" alt="库街区"></div>{{/if}}
+      <div class="hero-text">
+        <div class="hero-title">{{name}}</div>
+        <div class="hero-sub">UID <b>{{uid}}</b>{{if server}} · {{server}}{{/if}}{{if level}} · 等级 <b>{{level}}</b>{{/if}}{{if rank}} · 段位 <b>{{rank}}</b>{{/if}}</div>
+      </div>
+      <div class="hero-tag">
+        <b>主页</b>
+        <span>CONSTRUCT&nbsp;PROFILE</span>
+      </div>
+    </header>
+
+    <div class="divider"><span>◤</span><i></i><span>◢</span></div>
+
+    <section class="home-stats">
+      <div class="hs-cell"><span class="hs-k">角色数</span><span class="hs-v">{{characterCount}}</span></div>
+      <div class="hs-cell gold"><span class="hs-k">总评分</span><span class="hs-v">{{roleAllScore}}</span></div>
+      <div class="hs-cell"><span class="hs-k">成就</span><span class="hs-v">{{achievement}}</span></div>
+      <div class="hs-cell"><span class="hs-k">活跃天数</span><span class="hs-v">{{loginNum}}</span></div>
+      <div class="hs-cell cyan"><span class="hs-k">剧情进度</span><span class="hs-v">{{storyProcess}}</span>{{if storyPct != null}}<div class="bar cyan"><i style="width:{{storyPct}}%"></i></div>{{/if}}</div>
+      <div class="hs-cell cyan"><span class="hs-k">涂装进度</span><span class="hs-v">{{fashionProcess}}</span>{{if fashionPct != null}}<div class="bar cyan"><i style="width:{{fashionPct}}%"></i></div>{{/if}}</div>
+      <div class="hs-cell gold"><span class="hs-k">补给箱</span><span class="hs-v">{{boxCount}}<small>/{{boxTotal}}</small></span></div>
+    </section>
+
+    <section class="section-head home-roles-head">
+      <h2>角色列表</h2>
+      <span class="en">按战力前 {{shown}} / {{total}} 名</span>
+    </section>
+
+    <section class="role-grid">
+      {{each roles r}}
+      <article class="rcard el-{{r.elKey}} {{if r.q5}}q5{{/if}}">
+        <div class="rc-art">
+          {{if r.icon}}<img src="{{r.icon}}" alt="" onerror="this.parentNode.classList.add('ph')">{{/if}}
+          <span class="rc-grade">{{r.grade}}</span>
+          {{if r.elIcon}}<span class="rc-el" title="{{r.element}}"><img src="{{ppath}}{{r.elIcon}}" alt="{{r.element}}"></span>{{/if}}
+        </div>
+        <div class="rc-info">
+          <div class="rc-name">{{r.name}}</div>
+          <div class="rc-meta">
+            <span class="rc-lv">Lv.{{r.level}}</span>
+            {{if r.effect}}<span class="rc-eff">{{if r.efIcon}}<img class="ef-ico" src="{{ppath}}{{r.efIcon}}" alt="">{{/if}}{{r.effect}}</span>{{/if}}
+            {{if r.rank}}<span class="rc-rank">{{r.rank}} 机体</span>{{/if}}
+          </div>
+          <div class="rc-power">
+            <span class="pw-lbl">战力</span>
+            <span class="pw-val">{{r.fightAbility}}</span>
+          </div>
+          <div class="rc-bar"><i style="width:{{r.powerPct}}%"></i></div>
+        </div>
+      </article>
+      {{/each}}
+    </section>
+
+    {{if more}}<div class="note">仅展示战力前 {{shown}} 名，共 {{total}} 名。</div>{{/if}}
+
+    <div class="foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">PUNISHING&nbsp;GRAY&nbsp;RAVEN</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

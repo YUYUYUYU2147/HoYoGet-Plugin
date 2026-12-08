@@ -1,0 +1,86 @@
+/* pgr主页：练度统计区（复用 pgr_index.css 的配色与角色网格） */
+.home-stats {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  margin-bottom: 20px;
+}
+
+.hs-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  background: linear-gradient(155deg, rgba(23, 30, 40, 0.96), rgba(12, 16, 22, 0.96));
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.hs-cell::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 0; bottom: 0;
+  width: 3px;
+  background: var(--crimson);
+  box-shadow: 0 0 12px var(--crimson);
+}
+
+.hs-cell.gold::before { background: var(--gold); box-shadow: 0 0 12px var(--gold); }
+.hs-cell.cyan::before { background: var(--cyan); box-shadow: 0 0 12px var(--cyan); }
+
+.hs-k { font-size: 12px; color: var(--ink-dim); }
+.hs-v {
+  font-size: 20px;
+  font-weight: 800;
+  font-family: "Number", sans-serif;
+  color: #fff;
+  line-height: 1.1;
+}
+.hs-v small { font-size: 12px; font-weight: 400; color: var(--ink-faint); }
+
+.hs-cell .bar {
+  height: 5px;
+  margin-top: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+.hs-cell .bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #1f9aa8, var(--cyan));
+  border-radius: 3px;
+}
+.hs-cell .bar.cyan > i { background: linear-gradient(90deg, #1f9aa8, var(--cyan)); }
+
+.home-roles-head {
+  position: relative;
+  z-index: 1;
+  margin-bottom: 12px;
+}
+
+.section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.section-head::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  background: var(--crimson);
+}
+.section-head h2 {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+.section-head .en {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: var(--ink-faint);
+}
