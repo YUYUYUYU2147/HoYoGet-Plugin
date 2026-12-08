@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_index.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-index" id="container">
+    <div class="scanline"></div>
+
+    <header class="hero">
+      {{if avatar}}<div class="hero-ring"><img src="{{avatar}}" alt="" onerror="this.remove()"></div>{{else}}<div class="hero-ring hero-ring--ph"></div>{{/if}}
+      <div class="hero-text">
+        <div class="hero-title">角色档案</div>
+        <div class="hero-sub">{{name}} · UID <b>{{uid}}</b>{{if server}} · {{server}}{{/if}}</div>
+      </div>
+      <div class="hero-tag">
+        <b>共 <span>{{total}}</span> 名</b>
+        <span>CONSTRUCT&nbsp;INDEX</span>
+      </div>
+    </header>
+
+    <div class="divider"><span>◤</span><i></i><span>◢</span></div>
+
+    <section class="role-grid">
+      {{each roles r}}
+      <article class="rcard el-{{r.elKey}} {{if r.q5}}q5{{/if}}">
+        <div class="rc-art">
+          {{if r.icon}}<img src="{{r.icon}}" alt="" onerror="this.parentNode.classList.add('ph')">{{/if}}
+          <span class="rc-grade">{{r.grade}}</span>
+          <span class="rc-el" title="{{r.element}}"><img src="{{ppath}}{{r.elIcon}}" alt="{{r.element}}"></span>
+        </div>
+        <div class="rc-info">
+          <div class="rc-name">{{r.name}}</div>
+          <div class="rc-meta">
+            <span class="rc-lv">Lv.{{r.level}}</span>
+            {{if r.effect}}<span class="rc-eff"><img class="ef-ico" src="{{ppath}}{{r.efIcon}}" alt="">{{r.effect}}</span>{{/if}}
+            {{if r.rank}}<span class="rc-rank">{{r.rank}} 机体</span>{{/if}}
+          </div>
+          <div class="rc-power">
+            <span class="pw-lbl">战力</span>
+            <span class="pw-val">{{r.fightAbility}}</span>
+          </div>
+          <div class="rc-bar"><i style="width:{{r.powerPct}}%"></i></div>
+        </div>
+      </article>
+      {{/each}}
+    </section>
+
+    {{if more}}<div class="note">仅展示战力前 {{shown}} 名，共 {{total}} 名。</div>{{/if}}
+
+    <div class="foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">PUNISHING&nbsp;GRAY&nbsp;RAVEN</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_card.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-card" id="container">
+    <header class="card-head">
+      <div class="card-avatar-ph"></div>
+      <div class="card-title">
+        <div class="card-name">练度总览</div>
+        <div class="card-sub">{{name}} · UID <b>{{uid}}</b> · {{server}}</div>
+      </div>
+      <div class="card-badge">PROFILE</div>
+    </header>
+
+    <section class="section">
+      <div class="section-head"><h2>养成汇总</h2><span class="en">SUMMARY</span></div>
+      <div class="stat-grid">
+        <div class="stat accent"><span class="k">角色数</span><span class="v">{{characterCount}}<small> 名</small></span></div>
+        <div class="stat gold"><span class="k">总评分</span><span class="v">{{roleAllScore}}</span></div>
+        <div class="stat cyan"><span class="k">成就</span><span class="v">{{achievement}}</span></div>
+        <div class="stat"><span class="k">活跃天数</span><span class="v">{{loginNum}}<small> 天</small></span></div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2>进度</h2><span class="en">PROGRESS</span></div>
+      <div class="stat-grid">
+        <div class="stat accent">
+          <span class="k">剧情进度</span><span class="v">{{storyProcess}}</span>
+          {{if storyPct != null}}<div class="bar"><i style="width:{{storyPct}}%"></i></div>{{/if}}
+        </div>
+        <div class="stat cyan">
+          <span class="k">涂装进度</span><span class="v">{{fashionProcess}}</span>
+          {{if fashionPct != null}}<div class="bar cyan"><i style="width:{{fashionPct}}%"></i></div>{{/if}}
+        </div>
+        <div class="stat gold"><span class="k">补给箱</span><span class="v">{{boxCount}}<small> / {{boxTotal}}</small></span></div>
+        <div class="stat"><span class="k">评分称号</span><span class="v">{{scoreTitle}}</span></div>
+      </div>
+    </section>
+
+    <div class="card-foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">KUROBBS</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

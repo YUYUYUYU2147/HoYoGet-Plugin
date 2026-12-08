@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_res.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-res" id="container">
+    <div class="scanline"></div>
+
+    <header class="hero">
+      <div class="hero-ring hero-ring--ph"></div>
+      <div class="hero-text">
+        <div class="hero-title">资源总览</div>
+        <div class="hero-sub">{{name}} · UID <b>{{uid}}</b>{{if err}} · <span class="err">部分数据缺失</span>{{/if}}</div>
+      </div>
+      <div class="hero-tag">
+        <b>RESOURCE</b>
+        <span>KURO&nbsp;WALLET</span>
+      </div>
+    </header>
+
+    <div class="divider"><span>◤</span><i></i><span>◢</span></div>
+
+    {{if current}}
+    <section class="section">
+      <div class="section-head"><h2>当前持有</h2><span class="en">HOLDINGS</span></div>
+      <div class="badge-row">
+        <div class="res-badge gold">
+          <div class="rb-ico"><img src="{{ppath}}pgr_help/res/blackcard.svg" alt=""></div>
+          <div class="rb-body"><span class="rb-k">黑卡</span><span class="rb-v">{{current.blackCard}}</span></div>
+        </div>
+        <div class="res-badge cyan">
+          <div class="rb-ico"><img src="{{ppath}}pgr_help/res/develop.svg" alt=""></div>
+          <div class="rb-body"><span class="rb-k">研发资源</span><span class="rb-v">{{current.develop}}</span></div>
+        </div>
+        <div class="res-badge amber">
+          <div class="rb-ico"><img src="{{ppath}}pgr_help/res/credit.svg" alt=""></div>
+          <div class="rb-body"><span class="rb-k">贸易凭据</span><span class="rb-v">{{current.credit}}</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2>本月获得</h2><span class="en">THIS&nbsp;MONTH</span></div>
+      <div class="mini-row">
+        <div class="mini gold"><i></i><span class="m-k">黑卡</span><span class="m-v">{{current.monthBlackCard}}</span></div>
+        <div class="mini cyan"><i></i><span class="m-k">研发</span><span class="m-v">{{current.monthDevelop}}</span></div>
+        <div class="mini amber"><i></i><span class="m-k">凭据</span><span class="m-v">{{current.monthCredit}}</span></div>
+      </div>
+    </section>
+    {{/if}}
+
+    {{if half}}
+    <section class="section">
+      <div class="section-head"><h2>近半年累计</h2><span class="en">HALF&nbsp;YEAR</span></div>
+      <div class="total-row">
+        <div class="total gold"><span class="t-k">黑卡</span><span class="t-v">{{half.totalBlackCard}}</span></div>
+        <div class="total cyan"><span class="t-k">研发资源</span><span class="t-v">{{half.totalDevelop}}</span></div>
+        <div class="total amber"><span class="t-k">贸易凭据</span><span class="t-v">{{half.totalCredit}}</span></div>
+      </div>
+    </section>
+
+    {{if months.length}}
+    <section class="section">
+      <div class="section-head"><h2>黑卡逐月统计</h2><span class="en">BLACK&nbsp;CARD&nbsp;·&nbsp;MONTHLY</span></div>
+      <div class="chart">
+        {{each months m}}
+        <div class="col {{if m.top}}top{{/if}}">
+          <div class="col-val">{{m.blackCard}}</div>
+          <div class="col-barwrap"><div class="col-bar" style="height:{{m.bcPct}}%"></div></div>
+          <div class="col-lbl">{{m.label}}</div>
+        </div>
+        {{/each}}
+      </div>
+    </section>
+
+    <section class="section">
+      <div class="section-head"><h2>研发 · 凭据逐月</h2><span class="en">DEVELOP&nbsp;/&nbsp;CREDIT</span></div>
+      <div class="chart dual">
+        {{each months m}}
+        <div class="col">
+          <div class="col-barwrap">
+            <div class="col-bar cyan" style="height:{{m.dvPct}}%" title="研发 {{m.develop}}"></div>
+            <div class="col-bar amber" style="height:{{m.crPct}}%" title="凭据 {{m.credit}}"></div>
+          </div>
+          <div class="col-lbl">{{m.label}}</div>
+        </div>
+        {{/each}}
+      </div>
+      <div class="legend">
+        <span class="lg cyan"><i></i>研发资源</span>
+        <span class="lg amber"><i></i>贸易凭据</span>
+      </div>
+    </section>
+    {{/if}}
+    {{/if}}
+
+    {{if err}}<div class="note warn">▲ 当前资源获取失败（token 对资源接口可能已失效，可重新绑定）。</div>{{/if}}
+
+    <div class="foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">KUROBBS</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

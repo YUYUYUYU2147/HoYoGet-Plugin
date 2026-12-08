@@ -1,0 +1,306 @@
+@import url("../font/fonts.css");
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root {
+  --bg-0: #0a0d12;
+  --bg-1: #11161e;
+  --bg-2: #171e28;
+  --line: #2a3644;
+  --ink: #e7edf5;
+  --ink-dim: #8697ab;
+  --ink-faint: #556072;
+  --crimson: #e0323f;
+  --crimson-soft: #ff5964;
+  --cyan: #37d0e0;
+  --gold: #d9b04a;
+}
+
+body {
+  width: 760px;
+  font-family: "Number", "55W", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg-0);
+}
+
+.pgr-help {
+  position: relative;
+  width: 760px;
+  padding: 34px 30px 18px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 80% at 88% -12%, rgba(224, 50, 63, 0.16), transparent 58%),
+    radial-gradient(100% 70% at 0% 108%, rgba(55, 208, 224, 0.1), transparent 60%),
+    linear-gradient(160deg, #0c1016 0%, #0a0d12 48%, #0e131a 100%);
+}
+
+/* 背景网格与斜切装饰 */
+.pgr-help::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(42, 54, 68, 0.35) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(42, 54, 68, 0.35) 1px, transparent 1px);
+  background-size: 38px 38px;
+  -webkit-mask-image: radial-gradient(110% 90% at 50% 0%, #000 38%, transparent 92%);
+  mask-image: radial-gradient(110% 90% at 50% 0%, #000 38%, transparent 92%);
+  pointer-events: none;
+}
+
+.scanline {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--crimson-soft), transparent);
+  opacity: 0.6;
+}
+
+/* Hero */
+.hero {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.hero-glyph {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  flex: 0 0 54px;
+  border: 2px solid var(--crimson);
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, rgba(224, 50, 63, 0.22), transparent);
+  box-shadow: 0 0 22px rgba(224, 50, 63, 0.35), inset 0 0 14px rgba(224, 50, 63, 0.25);
+}
+
+.hero-glyph .glyph-dot {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-45deg);
+  background: var(--crimson-soft);
+  box-shadow: 0 0 10px var(--crimson-soft);
+}
+
+.hero-glyph .glyph-line {
+  position: absolute;
+  inset: 8px;
+  border: 1px solid rgba(231, 237, 245, 0.28);
+}
+
+.hero-text {
+  flex: 1;
+}
+
+.hero-title {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  line-height: 1.1;
+  background: linear-gradient(92deg, #fff, #ffb0b5);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.hero-sub {
+  margin-top: 6px;
+  font-size: 11px;
+  letter-spacing: 0.32em;
+  color: var(--ink-faint);
+}
+
+.hero-tag {
+  text-align: right;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.hero-tag b {
+  display: block;
+  font-size: 16px;
+  color: var(--ink);
+  letter-spacing: 0.08em;
+}
+
+.hero-tag span {
+  display: block;
+  margin-top: 4px;
+  font-size: 10px;
+  letter-spacing: 0.28em;
+  color: var(--crimson-soft);
+}
+
+/* Divider */
+.divider {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 20px;
+  color: var(--crimson);
+  font-size: 9px;
+}
+
+.divider i {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--crimson), var(--line), transparent);
+}
+
+/* Grid */
+.grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+}
+
+.panel {
+  position: relative;
+  background: linear-gradient(155deg, rgba(23, 30, 40, 0.95), rgba(13, 17, 23, 0.95));
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  padding: 14px 16px 12px;
+  overflow: hidden;
+}
+
+.panel::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: var(--crimson);
+}
+
+.panel--cyan::after { background: var(--cyan); }
+.panel--gold::after { background: var(--gold); }
+
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px dashed var(--line);
+}
+
+.panel-index {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--crimson-soft);
+  letter-spacing: 0.06em;
+}
+
+.panel--cyan .panel-index { color: var(--cyan); }
+.panel--gold .panel-index { color: var(--gold); }
+
+.panel-name {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.panel-en {
+  margin-left: auto;
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: var(--ink-faint);
+}
+
+.cmd-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cmd {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cmd-key {
+  font-family: "Consolas", "Menlo", monospace;
+  font-size: 13px;
+  color: #fff;
+  background: rgba(224, 50, 63, 0.12);
+  border: 1px solid rgba(224, 50, 63, 0.24);
+  border-radius: 3px;
+  padding: 2px 8px;
+  align-self: flex-start;
+  letter-spacing: 0.02em;
+}
+
+.panel--cyan .cmd-key {
+  background: rgba(55, 208, 224, 0.1);
+  border-color: rgba(55, 208, 224, 0.26);
+}
+
+.panel--gold .cmd-key {
+  background: rgba(217, 176, 74, 0.1);
+  border-color: rgba(217, 176, 74, 0.26);
+}
+
+.cmd-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ink-dim);
+  padding-left: 2px;
+}
+
+/* Note */
+.note {
+  position: relative;
+  z-index: 1;
+  margin-top: 16px;
+  padding: 12px 16px;
+  font-size: 12px;
+  line-height: 1.7;
+  color: var(--ink-dim);
+  background: rgba(17, 22, 30, 0.7);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 3px;
+}
+
+.note-mark {
+  color: var(--gold);
+  margin-right: 4px;
+}
+
+.note code {
+  font-family: "Consolas", "Menlo", monospace;
+  font-size: 12px;
+  color: var(--gold);
+  background: rgba(217, 176, 74, 0.1);
+  padding: 1px 5px;
+  border-radius: 3px;
+}
+
+.logo {
+  position: relative;
+  z-index: 1;
+  margin-top: 14px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--ink-faint);
+}

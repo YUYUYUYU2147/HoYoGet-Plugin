@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_card.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-card" id="container">
+    <header class="card-head">
+      <div class="card-avatar-ph"></div>
+      <div class="card-title">
+        <div class="card-name">体力 · 日程</div>
+        <div class="card-sub">{{name}} · UID <b>{{uid}}</b> · {{server}}</div>
+      </div>
+      <div class="card-badge">STAMINA</div>
+    </header>
+
+    <section class="section">
+      <div class="section-head"><h2>核心体力</h2><span class="en">STATUS</span></div>
+      <div class="stat-grid">
+        {{each stats s}}
+        <div class="stat {{s.tone}}">
+          <span class="k">{{s.label}}</span>
+          <span class="v">{{s.value}}<small>{{s.suffix}}</small></span>
+          {{if s.pct != null}}<div class="bar {{s.bar}}"><i style="width:{{s.pct}}%"></i></div>{{/if}}
+          {{if s.hint}}<span class="k">{{s.hint}}</span>{{/if}}
+        </div>
+        {{/each}}
+      </div>
+    </section>
+
+    {{if bosses.length}}
+    <section class="section">
+      <div class="section-head"><h2>玩法日程</h2><span class="en">SCHEDULE</span></div>
+      <div class="row-list">
+        {{each bosses b}}
+        <div class="row">
+          {{if b.img}}<img class="r-ico" src="{{b.img}}" alt="" onerror="this.remove()">{{/if}}
+          <span class="r-name">{{b.name}}</span>
+          <span class="r-val">{{b.value}}</span>
+          {{if b.hint}}<span class="r-meta">{{b.hint}}</span>{{/if}}
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    {{if closing}}<div class="card-note warn">▲ 部分功能维护中，数据可能有延迟。</div>{{/if}}
+
+    <div class="card-foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">KUROBBS</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_card.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-card" id="container">
+    <header class="card-head">
+      <div class="card-avatar-ph"></div>
+      <div class="card-title">
+        <div class="card-name">{{title}}</div>
+        <div class="card-sub">{{name}} · UID <b>{{uid}}</b></div>
+      </div>
+      <div class="card-badge">SIGN-IN</div>
+    </header>
+
+    <section class="section">
+      <div class="section-head"><h2>签到状态</h2><span class="en">STATUS</span></div>
+      <div class="stat-grid">
+        {{each signs s}}
+        <div class="stat {{s.tone}}">
+          <span class="k">{{s.label}}</span>
+          <span class="v" style="{{if s.ok}}color:#37d0e0{{else if s.bad}}color:#ff5964{{/if}}">{{s.state}}</span>
+          {{if s.hint}}<span class="k">{{s.hint}}</span>{{/if}}
+        </div>
+        {{/each}}
+      </div>
+    </section>
+
+    {{if notes.length}}
+    <div class="card-note {{if hasErr}}warn{{/if}}">
+      {{each notes n}}<div>· {{n}}</div>{{/each}}
+    </div>
+    {{/if}}
+
+    <div class="card-foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">KUROBBS</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

@@ -1,4 +1,4 @@
-import { pluginPriority, yaml } from '#HoYoGet'
+import { pluginPriority, yaml, render } from '#HoYoGet'
 import * as api from '../../system/pgr_api.js'
 import { getBinding, setBinding, delBinding, patchBinding, listBindings } from '../../system/pgr_store.js'
 
@@ -16,6 +16,41 @@ const HELP = [
   '  pgr签到信息              查询今天两项签到状态',
   '  pgr自动签到 [开/关]      查看或切换本账号每日自动签到',
 ].join('\n')
+
+/** 帮助图分组数据：按「绑定 / 账号 / 养成 / 签到」归类，供 resources/pgr_help 模板渲染 */
+const HELP_GROUPS = [
+  {
+    code: '01', name: '账号绑定', en: 'ACCOUNT', tone: 'crimson',
+    items: [
+      { key: 'pgr绑定 <token>', desc: '绑定战双账号，token 为库街区登录 JWT' },
+      { key: 'pgr绑定 <uid> <token>', desc: '该 token 下有多个角色时指定 UID' },
+      { key: 'pgr解绑', desc: '删除当前账号绑定' },
+    ],
+  },
+  {
+    code: '02', name: '账号信息', en: 'PROFILE', tone: 'cyan',
+    items: [
+      { key: 'pgr角色', desc: '角色名 / 等级 / 服务器 / 段位' },
+      { key: 'pgr练度', desc: '角色数 / 总评分 / 剧情与涂装进度' },
+      { key: 'pgr角色列表', desc: 'box 内角色（等级 / 属性 / 品质）' },
+    ],
+  },
+  {
+    code: '03', name: '资源与日程', en: 'RESOURCE', tone: 'gold',
+    items: [
+      { key: 'pgr体力', desc: '血清 / 委托 / 活跃度 / Boss 日程' },
+      { key: 'pgr资源', desc: '当前黑卡与研发资源 + 近半年汇总' },
+    ],
+  },
+  {
+    code: '04', name: '签到', en: 'SIGN-IN', tone: 'crimson',
+    items: [
+      { key: 'pgr签到', desc: '战双游戏签到 + 库街区社区签到' },
+      { key: 'pgr签到信息', desc: '查询今天两项签到状态与连签天数' },
+      { key: 'pgr自动签到 开/关', desc: '切换本账号每日自动签到' },
+    ],
+  },
+]
 
 const maskToken = (t) => {
   const s = String(t || '')
@@ -93,7 +128,7 @@ export class pgr extends plugin {
     const rest = (m ? m[1] : '').trim()
     const binding = getBinding(this.e.user_id)
 
-    if (!rest || /^(帮助|help|用法)$/i.test(rest)) return this.reply(HELP)
+    if (!rest || /^(帮助|help|用法)$/i.test(rest)) return this.help()
     if (/^绑定/.test(rest)) return this.bind(rest.replace(/^绑定\s*/, ''))
     if (/^(解绑|删除绑定|取消绑定)$/.test(rest)) return this.unbind()
 
@@ -120,6 +155,31 @@ export class pgr extends plugin {
       return false
     }
     return true
+  }
+
+  /** 帮助：渲染战双风格指令图；渲染失败时回退纯文本 */
+  async help() {
+    try {
+      if (typeof render !== 'function') throw new Error('render 未正确导入')
+      if (!this.e?.runtime) throw new Error('事件缺少 e.runtime（渲染器未挂载）')
+      const img = await render('pgr_help/pgr_help', { groups: HELP_GROUPS }, { e: this.e, ret: true })
+      return img
+    } catch (err) {
+      logger.error?.(`[HoYoGet][pgr] 帮助图渲染失败：${err?.stack || err?.message || err}`)
+      return this.reply(HELP)
+    }
+  }
+
+  /** 通用出图：渲染模板，失败回退纯文本。fallback 为函数（惰性生成）或字符串 */
+  async renderCard(tpl, data, fallback) {
+    try {
+      if (typeof render !== 'function') throw new Error('render 未正确导入')
+      if (!this.e?.runtime) throw new Error('事件缺少 e.runtime')
+      return await render(tpl, data, { e: this.e, ret: true })
+    } catch (err) {
+      logger.error?.(`[HoYoGet][pgr] ${tpl} 渲染失败：${err?.stack || err?.message || err}`)
+      return this.reply(typeof fallback === 'function' ? fallback() : fallback)
+    }
   }
 
   async bind(arg) {
@@ -187,11 +247,18 @@ export class pgr extends plugin {
     const r = await api.accountData(binding.uid, binding.serverId, binding.token)
     if (!r.ok || !r.data) return this.tokenErr(r)
     const d = r.data
-    const lines = [
+    const text = [
       `【战双账号】${d.roleName || binding.name || ''}`,
       `UID：${d.roleId || binding.uid}　服务器：${d.serverName || binding.serverId}　等级：${d.level ?? '?'}${d.rank ? `　段位：${d.rank}` : ''}`,
-    ]
-    return this.reply(lines.join('\n'))
+    ].join('\n')
+    return this.renderCard('pgr_help/account', {
+      name: d.roleName || binding.name || '未命名',
+      uid: d.roleId || binding.uid,
+      server: d.serverName || `server ${binding.serverId}`,
+      level: d.level ?? '?',
+      rank: d.rank ?? '',
+      avatar: d.headIconUrl || '',
+    }, text)
   }
 
   async daily(binding) {
@@ -199,23 +266,54 @@ export class pgr extends plugin {
     const r = await api.dailyData(binding.uid, binding.serverId, binding.token)
     if (!r.ok || !r.data) return this.tokenErr(r)
     const d = r.data
-    const lines = ['【战双体力/日程】']
     const a = d.actionData || {}
     const serumTotal = a.total || 240
     const serumR = remainText(a.refreshTimeStamp)
-    lines.push(`血清：${a.cur ?? 0}/${serumTotal}${a.cur >= serumTotal ? '（已满）' : serumR ? `　下次恢复约 ${serumR}` : ''}`)
     const dorm = d.dormData || {}
-    lines.push(`委托：${dorm.cur ?? 0}/${dorm.total ?? 0}${dorm.status === 1 ? '（进行中）' : ''}`)
     const act = d.activeData || {}
-    lines.push(`活跃：${act.cur ?? 0}/${act.total ?? 100}`)
-    for (const boss of d.bossData || []) {
-      if (!boss?.name) continue
-      const t = remainText(boss.refreshTimeStamp) || remainText(boss.expireTimeStamp)
-      const val = boss.value || (boss.total ? `${boss.cur ?? 0}/${boss.total}` : '')
-      lines.push(`· ${boss.name}${val ? `：${val}` : ''}${t ? `（剩余 ${t}）` : ''}`)
-    }
-    if (d.temporaryClose) lines.push('（部分功能维护中）')
-    return this.reply(lines.join('\n'))
+    const pct = (cur, total) => (total ? Math.max(0, Math.min(100, Math.round((cur / total) * 100))) : null)
+
+    const stats = [
+      {
+        label: '血清', tone: 'accent', bar: '',
+        value: `${a.cur ?? 0}`, suffix: ` / ${serumTotal}`,
+        pct: pct(a.cur ?? 0, serumTotal),
+        hint: (a.cur ?? 0) >= serumTotal ? '已满' : (serumR ? `下次恢复约 ${serumR}` : ''),
+      },
+      {
+        label: '委托', tone: 'cyan', bar: 'cyan',
+        value: `${dorm.cur ?? 0}`, suffix: ` / ${dorm.total ?? 0}`,
+        pct: pct(dorm.cur ?? 0, dorm.total ?? 0),
+        hint: dorm.status === 1 ? '进行中' : '',
+      },
+      {
+        label: '每日活跃', tone: 'gold', bar: 'gold',
+        value: `${act.cur ?? 0}`, suffix: ` / ${act.total ?? 100}`,
+        pct: pct(act.cur ?? 0, act.total ?? 100),
+        hint: '',
+      },
+    ]
+    const bosses = (d.bossData || []).filter(b => b?.name).map((b) => {
+      const t = remainText(b.refreshTimeStamp) || remainText(b.expireTimeStamp)
+      const value = b.value || (b.total ? `${b.cur ?? 0}/${b.total}` : '')
+      return { name: b.name, img: b.img || '', value, hint: t ? `剩余 ${t}` : '' }
+    })
+
+    const textLines = ['【战双体力/日程】']
+    textLines.push(`血清：${a.cur ?? 0}/${serumTotal}${(a.cur ?? 0) >= serumTotal ? '（已满）' : serumR ? `　下次恢复约 ${serumR}` : ''}`)
+    textLines.push(`委托：${dorm.cur ?? 0}/${dorm.total ?? 0}${dorm.status === 1 ? '（进行中）' : ''}`)
+    textLines.push(`活跃：${act.cur ?? 0}/${act.total ?? 100}`)
+    for (const b of bosses) textLines.push(`· ${b.name}${b.value ? `：${b.value}` : ''}${b.hint ? `（${b.hint}）` : ''}`)
+    if (d.temporaryClose) textLines.push('（部分功能维护中）')
+
+    return this.renderCard('pgr_help/daily', {
+      name: binding.name || '未命名',
+      uid: binding.uid,
+      server: `server ${binding.serverId}`,
+      stats,
+      bosses,
+      closing: !!d.temporaryClose,
+    }, textLines.join('\n'))
   }
 
   async resource(binding) {
@@ -225,18 +323,61 @@ export class pgr extends plugin {
       api.halfYear(binding.uid, binding.token),
     ])
     if (!cur.ok && !half.ok) return this.tokenErr(cur.ok ? half : cur)
-    const lines = ['【战双资源】']
+
+    let current = null
     if (cur.ok && cur.data) {
       const c = cur.data
-      lines.push(`当前黑卡：${c.currentBlackCard ?? 0}　研发资源：${c.currentDevelopResource ?? 0}　贸易凭据：${c.currentTradeCredit ?? 0}`)
-    } else {
-      lines.push('当前资源：获取失败（token 对资源接口可能已失效，可重新绑定）')
+      current = {
+        blackCard: c.currentBlackCard ?? 0,
+        develop: c.currentDevelopResource ?? 0,
+        credit: c.currentTradeCredit ?? 0,
+        monthBlackCard: c.monthBlackCard ?? 0,
+        monthDevelop: c.monthDevelopResource ?? 0,
+        monthCredit: c.monthTradeCredit ?? 0,
+      }
     }
+    let halfData = null
+    let months = []
     if (half.ok && half.data) {
       const h = half.data
-      lines.push(`近半年累计黑卡：${h.totalBlackCard ?? 0}　研发资源：${h.totalDevelopResource ?? 0}`)
+      halfData = {
+        totalBlackCard: h.totalBlackCard ?? 0,
+        totalDevelop: h.totalDevelopResource ?? 0,
+        totalCredit: h.totalTradeCredit ?? 0,
+        monthCount: (h.perMonthList || []).length,
+      }
+      const raw = h.perMonthList || []
+      const maxBC = Math.max(1, ...raw.map(m => Number(m.monthBlackCard) || 0))
+      const maxDV = Math.max(1, ...raw.map(m => Number(m.monthDevelopResource) || 0))
+      const maxCR = Math.max(1, ...raw.map(m => Number(m.monthTradeCredit) || 0))
+      const pct = (v, max) => Math.max(2, Math.round((Number(v) || 0) / max * 100))
+      months = raw.map((m) => ({
+        month: m.month,
+        label: String(m.month || '').replace(/^\d{4}年/, '').replace(/月$/, '月'),
+        blackCard: m.monthBlackCard ?? 0,
+        develop: m.monthDevelopResource ?? 0,
+        credit: m.monthTradeCredit ?? 0,
+        top: !!m.isHighest,
+        bcPct: pct(m.monthBlackCard, maxBC),
+        dvPct: pct(m.monthDevelopResource, maxDV),
+        crPct: pct(m.monthTradeCredit, maxCR),
+      })).reverse() // 旧→新 从左到右
     }
-    return this.reply(lines.join('\n'))
+
+    const err = !(cur.ok && cur.data)
+    const textLines = ['【战双资源】']
+    if (current) textLines.push(`当前黑卡：${current.blackCard}　研发资源：${current.develop}　贸易凭据：${current.credit}`)
+    else textLines.push('当前资源：获取失败（token 对资源接口可能已失效，可重新绑定）')
+    if (halfData) textLines.push(`近半年累计黑卡：${halfData.totalBlackCard}　研发资源：${halfData.totalDevelop}`)
+
+    return this.renderCard('pgr_help/resource', {
+      name: binding.name || '未命名',
+      uid: binding.uid,
+      current,
+      half: halfData,
+      months,
+      err,
+    }, textLines.join('\n'))
   }
 
   async base(binding) {
@@ -244,66 +385,181 @@ export class pgr extends plugin {
     const r = await api.baseData(binding.uid, binding.serverId, binding.token)
     if (!r.ok || !r.data) return this.tokenErr(r)
     const d = r.data
-    const lines = [
+    const numPct = (s) => {
+      const n = parseFloat(String(s || '').replace('%', ''))
+      return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null
+    }
+    const text = [
       '【战双练度】',
       `角色数：${d.characterCount ?? 0}　总评分：${d.roleAllScore ?? 0}`,
       `剧情进度：${d.storyProcess ?? '?'}　涂装进度：${d.fashionProcess ?? '?'}`,
       `成就：${d.achievement ?? 0}　活跃天数：${d.grandTotalLoginNum ?? 0}`,
       `补给箱：${d.sgTreasureBoxCount ?? 0}/${d.sgTreasureBoxTotalCount ?? 0}`,
-    ]
-    return this.reply(lines.join('\n'))
+    ].join('\n')
+    return this.renderCard('pgr_help/base', {
+      name: binding.name || '未命名',
+      uid: binding.uid,
+      server: `server ${binding.serverId}`,
+      characterCount: d.characterCount ?? 0,
+      roleAllScore: d.roleAllScore ?? 0,
+      achievement: d.achievement ?? 0,
+      loginNum: d.grandTotalLoginNum ?? 0,
+      storyProcess: d.storyProcess ?? '—',
+      storyPct: numPct(d.storyProcess),
+      fashionProcess: d.fashionProcess ?? '—',
+      fashionPct: numPct(d.fashionProcess),
+      boxCount: d.sgTreasureBoxCount ?? 0,
+      boxTotal: d.sgTreasureBoxTotalCount ?? 0,
+      scoreTitle: d.scoreTitleCount ?? 0,
+    }, text)
   }
 
   async roleIndex(binding) {
     if (!(await this.ensureToken(binding))) return
     const r = await api.roleIndex(binding.uid, binding.serverId, binding.token)
     if (!r.ok || !r.data) return this.tokenErr(r)
-    const list = Array.isArray(r.data.characterList) ? r.data.characterList : []
-    if (!list.length) return this.reply('没有角色数据。')
-    const lines = [`【战双角色列表】共 ${list.length} 名`]
-    for (const c of list.slice(0, 60)) {
-      const q = c.quality ? `　${'S'.repeat(Math.min(c.quality, 6))}` : ''
-      lines.push(`· ${c.bodyName || '?'}　Lv.${c.level ?? '?'}　${c.element || ''}${q}`)
+    const all = Array.isArray(r.data.characterList) ? r.data.characterList : []
+    if (!all.length) return this.reply('没有角色数据。')
+
+    // 官方图标按名称取本地 png（来自 PGRUID）；组合属性取第一个（如 暗,独域 → 暗）
+    const EL_SET = new Set(['物理', '火', '雷', '冰', '暗', '空', '独域'])
+    const elName = (el) => {
+      const parts = String(el || '').split(',').map(s => s.trim())
+      return parts.find(p => EL_SET.has(p)) || parts[0] || ''
     }
-    return this.reply(lines.join('\n'))
+    const EF_SET = new Set(['覆冰', '焚烧', '熠光', '电束', '真意斩', '紊乱', '黯衍'])
+    // 元素 → CSS 配色 key（用于卡片光条/头像环配色）
+    const EL_COLOR = { '雷': 'lei', '冰': 'bing', '火': 'huo', '空': 'kong', '物理': 'wuli', '暗': 'an', '独域': 'mixed' }
+    const elKey = (el) => EL_COLOR[elName(el)] || 'an'
+    // 按战力降序，取前 N
+    const SHOW = 60
+    const sorted = [...all].sort((a, b) => (b.fightAbility || 0) - (a.fightAbility || 0))
+    const maxPower = sorted[0]?.fightAbility || 0
+    const roles = sorted.slice(0, SHOW).map(c => ({
+      name: c.bodyName || '?',
+      level: c.level ?? '?',
+      element: c.element || '',
+      elKey: elKey(c.element),
+      elIcon: elName(c.element) ? `pgr_help/element/${elName(c.element)}.png` : '',
+      effect: c.effect || '',
+      efIcon: EF_SET.has(c.effect) ? `pgr_help/effect/${c.effect}.png` : '',
+      rank: c.roleRank || '',
+      grade: c.grade || (c.quality ? 'S'.repeat(Math.min(c.quality, 6)) : ''),
+      quality: c.quality || 0,
+      q5: (c.quality || 0) >= 5,
+      icon: c.iconUrl || '',
+      fightAbility: c.fightAbility ?? 0,
+      powerPct: maxPower ? Math.max(8, Math.round(((c.fightAbility || 0) / maxPower) * 100)) : 8,
+    }))
+
+    // 头部头像用账号头像
+    let avatar = ''
+    try {
+      const acc = await api.accountData(binding.uid, binding.serverId, binding.token)
+      avatar = acc?.data?.headIconUrl || ''
+    } catch { /* ignore */ }
+
+    const text = [`【战双角色列表】共 ${all.length} 名`]
+    for (const c of roles) text.push(`· ${c.name}　Lv.${c.level}　${c.element}${c.grade ? `　${c.grade}` : ''}`)
+    return this.renderCard('pgr_help/roles', {
+      name: binding.name || '未命名',
+      uid: binding.uid,
+      server: `server ${binding.serverId}`,
+      avatar,
+      total: all.length,
+      shown: Math.min(SHOW, all.length),
+      more: all.length > SHOW,
+      roles,
+    }, text.join('\n'))
   }
 
   async sign(binding) {
     const result = await this.performSign(this.e.user_id, binding)
-    return this.reply([
+    const mapSign = (r) => {
+      if (!r) return { state: '失败', ok: false, bad: true, hint: '接口无响应' }
+      if (r.status === 'success') {
+        const goods = (r.goods || []).map(g => `${g.name}×${g.num}`).join('、')
+        const gains = (r.gains || []).map(n => `库洛币×${n}`).join('、')
+        return { state: '成功', ok: true, bad: false, hint: [goods || gains, r.continueDays ? `连签 ${r.continueDays} 天` : ''].filter(Boolean).join(' · ') }
+      }
+      if (r.status === 'already') return { state: '今日已签', ok: true, bad: false, hint: r.continueDays ? `连签 ${r.continueDays} 天` : '' }
+      if (r.status === 'expired') return { state: 'token 失效', ok: false, bad: true, hint: '请重新 pgr绑定' }
+      return { state: '失败', ok: false, bad: true, hint: r.msg || '未知错误' }
+    }
+    const g = mapSign(result.game)
+    const b = mapSign(result.bbs)
+    const text = [
       `【战双签到】${binding.name || ''}（UID ${binding.uid}）`,
       formatSignLine('战双签到', result.game),
       formatSignLine('社区签到', result.bbs),
-    ].join('\n'))
+    ].join('\n')
+    return this.renderCard('pgr_help/sign', {
+      title: '每日签到',
+      name: binding.name || '未命名',
+      uid: binding.uid,
+      signs: [
+        { label: '战双签到', tone: 'accent', state: g.state, ok: g.ok, bad: g.bad, hint: g.hint },
+        { label: '社区签到', tone: 'cyan', state: b.state, ok: b.ok, bad: b.bad, hint: b.hint },
+      ],
+      notes: [],
+      hasErr: g.bad || b.bad,
+    }, text)
   }
 
   async signInfo(binding) {
     const kuroUserId = await this.ensureKuroUserId(this.e.user_id, binding)
     const lines = [`【战双签到状态】${binding.name || ''}（UID ${binding.uid}）`]
     const bbs = await api.bbsSignInfo(binding.token)
+    let bbsSign = { label: '社区签到', tone: 'cyan', state: '未知', ok: false, bad: false, hint: '' }
     if (bbs.ok) {
+      bbsSign = {
+        label: '社区签到', tone: 'cyan',
+        state: bbs.data?.hasSignIn ? '今日已签' : '未签到',
+        ok: !!bbs.data?.hasSignIn, bad: false,
+        hint: bbs.data?.continueDays ? `连签 ${bbs.data.continueDays} 天` : '',
+      }
       lines.push(`社区签到：${bbs.data?.hasSignIn ? '今日已签到' : '今日未签到'}${bbs.data?.continueDays ? `（连签 ${bbs.data.continueDays} 天）` : ''}`)
     } else if (bbs.code === 220) {
+      bbsSign = { label: '社区签到', tone: 'cyan', state: 'token 失效', ok: false, bad: true, hint: '请重新 pgr绑定' }
       lines.push('社区签到：token 已失效，请重新 pgr绑定')
     } else {
+      bbsSign = { label: '社区签到', tone: 'cyan', state: '查询失败', ok: false, bad: true, hint: bbs.msg || String(bbs.code) }
       lines.push(`社区签到：查询失败（${bbs.msg || bbs.code}）`)
     }
+
+    let gameSign = { label: '战双签到', tone: 'accent', state: '未知', ok: false, bad: true, hint: '无法获取库街区用户信息' }
     if (!kuroUserId) {
       lines.push('战双签到：无法获取库街区用户信息，请重新 pgr绑定')
-      return this.reply(lines.join('\n'))
-    }
-    const game = await api.gameSignInfo({
-      roleId: binding.uid, serverId: binding.serverId, kuroUserId, token: binding.token,
-    })
-    if (game.ok) {
-      lines.push(`战双签到：${game.data?.isSigIn ? '今日已签到' : '今日未签到'}${game.data?.sigInNum ? `（本月 ${game.data.sigInNum} 天）` : ''}`)
-      if (game.data?.eventEndTimes) lines.push(`本期活动至：${game.data.eventEndTimes}`)
-    } else if (game.code === 220) {
-      lines.push('战双签到：token 已失效，请重新 pgr绑定')
     } else {
-      lines.push(`战双签到：查询失败（${game.msg || game.code}）`)
+      const game = await api.gameSignInfo({
+        roleId: binding.uid, serverId: binding.serverId, kuroUserId, token: binding.token,
+      })
+      if (game.ok) {
+        gameSign = {
+          label: '战双签到', tone: 'accent',
+          state: game.data?.isSigIn ? '今日已签' : '未签到',
+          ok: !!game.data?.isSigIn, bad: false,
+          hint: game.data?.sigInNum ? `本月 ${game.data.sigInNum} 天` : '',
+        }
+        lines.push(`战双签到：${game.data?.isSigIn ? '今日已签到' : '今日未签到'}${game.data?.sigInNum ? `（本月 ${game.data.sigInNum} 天）` : ''}`)
+        if (game.data?.eventEndTimes) lines.push(`本期活动至：${game.data.eventEndTimes}`)
+      } else if (game.code === 220) {
+        gameSign = { label: '战双签到', tone: 'accent', state: 'token 失效', ok: false, bad: true, hint: '请重新 pgr绑定' }
+        lines.push('战双签到：token 已失效，请重新 pgr绑定')
+      } else {
+        gameSign = { label: '战双签到', tone: 'accent', state: '查询失败', ok: false, bad: true, hint: game.msg || String(game.code) }
+        lines.push(`战双签到：查询失败（${game.msg || game.code}）`)
+      }
     }
-    return this.reply(lines.join('\n'))
+
+    return this.renderCard('pgr_help/sign', {
+      title: '签到状态',
+      name: binding.name || '未命名',
+      uid: binding.uid,
+      signs: [gameSign, bbsSign],
+      notes: [],
+      hasErr: gameSign.bad || bbsSign.bad,
+    }, lines.join('\n'))
   }
 
   async autoSign(rest, binding) {
