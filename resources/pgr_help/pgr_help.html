@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/pgr_help.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-help" id="container">
+    <div class="scanline"></div>
+
+    <header class="hero">
+      <div class="hero-glyph">
+        <span class="glyph-dot"></span>
+        <span class="glyph-line"></span>
+      </div>
+      <div class="hero-text">
+        <div class="hero-title">战双帕弥什</div>
+        <div class="hero-sub">PUNISHING&nbsp;·&nbsp;GRAY&nbsp;RAVEN</div>
+      </div>
+      <div class="hero-tag">
+        <b>指令手册</b>
+        <span>COMMAND&nbsp;INDEX</span>
+      </div>
+    </header>
+
+    <div class="divider"><span>◤</span><i></i><span>◢</span></div>
+
+    <section class="grid">
+      {{each groups g}}
+      <div class="panel panel--{{g.tone}}">
+        <div class="panel-head">
+          <span class="panel-index">{{g.code}}</span>
+          <span class="panel-name">{{g.name}}</span>
+          <span class="panel-en">{{g.en}}</span>
+        </div>
+        <ul class="cmd-list">
+          {{each g.items item}}
+          <li class="cmd">
+            <code class="cmd-key">{{item.key}}</code>
+            <span class="cmd-desc">{{item.desc}}</span>
+          </li>
+          {{/each}}
+        </ul>
+      </div>
+      {{/each}}
+    </section>
+
+    <div class="note">
+      <span class="note-mark">▸</span>
+      前缀可用 <code>pgr</code> / <code>战双</code> / <code>帕弥什</code>；token 为库街区登录 JWT。
+      自动签到总开关在锅巴「签到设置 → 战双自动签到」。
+    </div>
+
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

@@ -1,0 +1,355 @@
+@import url("../font/fonts.css");
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+:root {
+  --bg-0: #0a0d12;
+  --bg-1: #11161e;
+  --bg-2: #171e28;
+  --line: #2a3644;
+  --ink: #e7edf5;
+  --ink-dim: #8697ab;
+  --ink-faint: #556072;
+  --crimson: #e0323f;
+  --crimson-soft: #ff5964;
+  --cyan: #37d0e0;
+  --gold: #d9b04a;
+}
+
+body {
+  width: 980px;
+  font-family: "Number", "55W", "PingFang SC", "Microsoft YaHei", sans-serif;
+  color: var(--ink);
+  background: var(--bg-0);
+}
+
+.pgr-index {
+  position: relative;
+  width: 980px;
+  padding: 30px 26px 16px;
+  overflow: hidden;
+  background:
+    radial-gradient(120% 70% at 88% -10%, rgba(224, 50, 63, 0.18), transparent 55%),
+    radial-gradient(90% 60% at 0% 106%, rgba(55, 208, 224, 0.1), transparent 60%),
+    linear-gradient(160deg, #0c1016 0%, #0a0d12 48%, #0e131a 100%);
+}
+
+.pgr-index::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(42, 54, 68, 0.3) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(42, 54, 68, 0.3) 1px, transparent 1px);
+  background-size: 40px 40px;
+  -webkit-mask-image: radial-gradient(110% 90% at 50% 0%, #000 32%, transparent 92%);
+  mask-image: radial-gradient(110% 90% at 50% 0%, #000 32%, transparent 92%);
+  pointer-events: none;
+}
+
+.scanline {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--crimson-soft), transparent);
+  opacity: 0.6;
+}
+
+/* Hero */
+.hero {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.hero-ring {
+  position: relative;
+  width: 74px;
+  height: 74px;
+  flex: 0 0 74px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid var(--crimson);
+  background: var(--bg-2);
+  box-shadow: 0 0 22px rgba(224, 50, 63, 0.4), inset 0 0 12px rgba(0, 0, 0, 0.6);
+}
+
+.hero-ring img { width: 100%; height: 100%; object-fit: cover; }
+
+.hero-ring--ph {
+  border-radius: 0;
+  transform: rotate(45deg) scale(0.72);
+  background: linear-gradient(135deg, rgba(224, 50, 63, 0.3), transparent);
+}
+
+.hero-text { flex: 1; }
+
+.hero-title {
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  line-height: 1.08;
+  background: linear-gradient(92deg, #fff, #ffb0b5);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.hero-sub {
+  margin-top: 7px;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-dim);
+}
+
+.hero-sub b { color: var(--ink); }
+
+.hero-tag {
+  text-align: right;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.hero-tag b { display: block; font-size: 15px; letter-spacing: 0.06em; }
+.hero-tag b span { color: var(--crimson-soft); font-size: 20px; }
+.hero-tag span { display: block; margin-top: 5px; font-size: 9px; letter-spacing: 0.28em; color: var(--crimson-soft); }
+
+.divider {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 18px;
+  color: var(--crimson);
+  font-size: 9px;
+}
+
+.divider i {
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, var(--crimson), var(--line), transparent);
+}
+
+/* ===== Role grid (2-col portrait cards) ===== */
+.role-grid {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 14px;
+}
+
+.rcard {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(23, 30, 40, 0.98), rgba(11, 14, 19, 0.98));
+  border: 1px solid var(--line);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.02);
+}
+
+.rcard.q5 { border-color: rgba(217, 176, 74, 0.5); box-shadow: 0 0 0 1px rgba(217,176,74,0.15), inset 0 0 30px rgba(217,176,74,0.05); }
+
+/* 元素配色 */
+.el-lei   { --el: #b46cff; }
+.el-bing  { --el: #4fc6ff; }
+.el-huo   { --el: #ff6a3d; }
+.el-kong  { --el: #e8e26a; }
+.el-wuli  { --el: #c8d2dc; }
+.el-an    { --el: #7a5cff; }
+.el-mixed { --el: #ff5964; }
+
+/* 立绘区 */
+.rc-art {
+  position: relative;
+  height: 132px;
+  overflow: hidden;
+  background:
+    radial-gradient(80% 70% at 50% 12%, color-mix(in srgb, var(--el, #888) 26%, transparent), transparent 70%),
+    linear-gradient(180deg, color-mix(in srgb, var(--el, #888) 12%, #0c1016), #0a0d12);
+}
+
+.rc-art::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, transparent 40%, rgba(10, 13, 18, 0.92) 100%);
+}
+
+.rc-art img {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 104px;
+  height: 104px;
+  object-fit: cover;
+  border-radius: 50%;
+  border: 2px solid color-mix(in srgb, var(--el, #888) 55%, transparent);
+  box-shadow: 0 0 24px color-mix(in srgb, var(--el, #888) 45%, transparent);
+  filter: saturate(1.05);
+}
+
+.rc-art.ph::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 22px;
+  transform: translateX(-50%);
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  border: 1px dashed var(--line);
+}
+
+.rc-grade {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  padding: 1px 9px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #1a1400;
+  background: linear-gradient(180deg, #ffe08a, var(--gold));
+  border-radius: 8px;
+  box-shadow: 0 0 12px rgba(217, 176, 74, 0.55);
+}
+
+.rc-el {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--el, #888) 32%, #0a0d12);
+  border: 1px solid color-mix(in srgb, var(--el, #888) 60%, transparent);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--el, #888) 45%, transparent);
+  line-height: 0;
+}
+
+.rc-el img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 16px;
+  height: 16px;
+  display: block;
+}
+
+/* 信息区 */
+.rc-info {
+  position: relative;
+  z-index: 1;
+  padding: 8px 10px 10px;
+  margin-top: -26px;
+}
+
+.rc-name {
+  font-size: 15px;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+}
+
+.rc-meta {
+  margin-top: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.rc-meta span {
+  font-size: 10px;
+  padding: 1px 7px;
+  border-radius: 3px;
+  color: var(--ink-dim);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+}
+
+.rc-meta .rc-lv { color: var(--ink); }
+.rc-meta .rc-rank { color: var(--cyan); border-color: rgba(55, 208, 224, 0.4); }
+
+.rc-meta .rc-eff {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.rc-meta .ef-ico {
+  width: 12px;
+  height: 12px;
+  display: block;
+}
+
+.rc-power {
+  margin-top: 8px;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.pw-lbl { font-size: 11px; color: var(--ink-faint); letter-spacing: 0.1em; }
+.pw-val { font-size: 17px; font-weight: 800; font-family: "Number", sans-serif; color: var(--ink); }
+
+.rc-bar {
+  margin-top: 6px;
+  height: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.rc-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, var(--el, #888), color-mix(in srgb, var(--el, #888) 55%, white));
+  border-radius: 3px;
+}
+
+.note {
+  position: relative;
+  z-index: 1;
+  margin-top: 14px;
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--ink-dim);
+  background: rgba(17, 22, 30, 0.7);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--gold);
+  border-radius: 3px;
+}
+
+.foot {
+  position: relative;
+  z-index: 1;
+  margin-top: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ink-faint);
+}
+
+.foot .stamp { letter-spacing: 0.22em; color: var(--crimson-soft); opacity: 0.7; }
+
+.logo { position: relative; z-index: 1; margin-top: 12px; text-align: center; font-size: 11px; color: var(--ink-faint); }
