@@ -409,6 +409,9 @@ export class custom_guide extends plugin {
     // 崩三/崩坏3 的攻略（深渊/战场/乐土）由专用插件 mhy_estimate 处理；本插件只支持
     // 原神/星铁/绝区零 角色攻略，直接放行，避免用错误数据源拼出误导性的「未找到」报错
     if (/^(崩三|崩坏3|崩坏三|bh3)/i.test(roleQuery)) return false;
+    // 战双/库街区 攻略由 PGR 模块（pgr攻略）处理；带 pgr/战双/帕弥什 前缀一律放行，
+    // 否则会被当成角色名去米游社搜（如「pgr露西亚」），拼出误导性的「未找到」
+    if (/^(pgr|战双|战双帕弥什|帕弥什)/i.test(roleQuery)) return false;
     // 玩法类攻略（战场/乐土/深渊/防卫战/危局）同样是 mhy_estimate 的职责，这里放行，
     // 否则本插件优先级更高会把它当成「角色名」去搜，导致搜不到还误导用户
     if (/(战场|乐土|深渊|防卫战|式舆|危局|强袭)/.test(roleQuery)) return false;
