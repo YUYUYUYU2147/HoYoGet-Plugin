@@ -1,18 +1,40 @@
-import { pluginPriority, yaml, render, config, makeForwardMsg, oldPostWarn } from '#HoYoGet'
+import { pluginPriority, yaml, render, config, makeForwardMsg, oldPostWarn, qualityScale } from '#HoYoGet'
 import * as api from '../../system/pgr_api.js'
 import { getBinding, setBinding, delBinding, patchBinding, listBindings } from '../../system/pgr_store.js'
+import fs from 'node:fs'
+import path from 'node:path'
+
+// 面板图本地缓存：远程图先下到本地，模板引用本地文件，
+// 避免渲染器不等网络（waitUntil=load）导致图没加载完就截图（出空白/小图）
+const PANEL_CACHE_DIR = './plugins/HoYoGet-Plugin/data/pgr-panel-cache'
+async function localizeImage(url, tag = '') {
+  if (!url || !/^https?:/i.test(url)) return ''
+  try {
+    fs.mkdirSync(PANEL_CACHE_DIR, { recursive: true })
+    const ext = (String(url).match(/\.(png|jpe?g|webp|gif)/i)?.[1] || 'png').toLowerCase()
+    let h = 2166136261
+    for (let i = 0; i < url.length; i++) { h ^= url.charCodeAt(i); h = Math.imul(h, 16777619) }
+    const file = path.join(PANEL_CACHE_DIR, `${(h >>> 0).toString(16)}-${tag}.${ext}`)
+    if (!fs.existsSync(file) || fs.statSync(file).size === 0) {
+      const res = await fetch(url, { headers: { 'user-agent': 'Mozilla/5.0', source: 'android' }, signal: AbortSignal.timeout(12000) })
+      if (!res.ok) return ''
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (!buf.length) return ''
+      fs.writeFileSync(file, buf)
+    }
+    return 'file://' + path.resolve(file)
+  } catch { return '' }
+}
 
 const HELP = [
   '【战双帕弥什】指令（前缀 pgr / 战双 均可）：',
   '  pgr绑定 <token>          绑定账号（token 为库街区 JWT）',
   '  pgr绑定 <uid> <token>    该 token 下有多个角色时指定 UID',
   '  pgr解绑                  删除本账号绑定',
-  '  pgr角色                  账号角色列表（等级/服务器/段位）',
+  '  pgr主页                  账号 + 练度 + 角色列表合成大图',
   '  pgr体力                  血清 / 委托 / 活跃 / Boss 日程',
   '  pgr资源                  当前黑卡与研发资源 + 近半年汇总',
   '  pgr黑卡预估              伊甸作战室版本奖励资源统计图',
-  '  pgr练度                  角色数 / 总评分 / 剧情 / 涂装等',
-  '  pgr角色列表              box 内角色（等级/属性/品质）',
   '  pgr签到                  战双游戏签到 + 库街区社区签到',
   '  pgr签到信息              查询今天两项签到状态',
   '  pgr自动签到 [开/关]      查看或切换本账号每日自动签到',
@@ -32,9 +54,7 @@ const HELP_GROUPS = [
   {
     code: '02', name: '账号信息', en: 'PROFILE', tone: 'cyan',
     items: [
-      { key: 'pgr角色', desc: '角色名 / 等级 / 服务器 / 段位' },
-      { key: 'pgr练度', desc: '角色数 / 总评分 / 剧情与涂装进度' },
-      { key: 'pgr角色列表', desc: 'box 内角色（等级 / 属性 / 品质）' },
+      { key: 'pgr主页', desc: '账号 + 练度 + 角色列表合成大图' },
     ],
   },
   {
@@ -152,12 +172,14 @@ export class pgr extends plugin {
     if (/^(签到信息|签到状态)$/.test(rest)) return this.signInfo(binding)
     if (/^签到/.test(rest)) return this.sign(binding)
     if (/^自动签到/.test(rest)) return this.autoSign(rest, binding)
-    if (rest === '角色' || rest === '账号' || rest === '信息') return this.account(binding)
+    if (/^(主页|首页|档案|总览)$/.test(rest)) return this.home(binding)
+    const pm = rest.match(/^(.+?)\s*面板$/)   // pgr深红囚影面板 / pgr面板 深红囚影
+    if (pm && pm[1].trim()) return this.panel(binding, pm[1].trim())
+    const pm2 = rest.match(/^面板\s*(.+)$/)
+    if (pm2 && pm2[1].trim()) return this.panel(binding, pm2[1].trim())
     if (/^(体力|血清|日常|便笺)$/.test(rest)) return this.daily(binding)
     if (/^(资源|黑卡|流水)$/.test(rest)) return this.resource(binding)
     if (/^(黑卡预估|预估|黑卡预测|预估黑卡)$/.test(rest)) return this.estimate(binding)
-    if (/^(练度|box|BOX)$/.test(rest)) return this.base(binding)
-    if (/^(角色列表|box角色|角色盒)$/.test(rest)) return this.roleIndex(binding)
     return this.reply(`没有这条指令。\n${HELP}`)
   }
 
@@ -332,25 +354,6 @@ export class pgr extends plugin {
     return this.reply(ok ? '已解绑战双账号。' : '当前没有绑定。')
   }
 
-  async account(binding) {
-    if (!(await this.ensureToken(binding))) return
-    const r = await api.accountData(binding.uid, binding.serverId, binding.token)
-    if (!r.ok || !r.data) return this.tokenErr(r)
-    const d = r.data
-    const text = [
-      `【战双账号】${d.roleName || binding.name || ''}`,
-      `UID：${d.roleId || binding.uid}　服务器：${d.serverName || binding.serverId}　等级：${d.level ?? '?'}${d.rank ? `　段位：${d.rank}` : ''}`,
-    ].join('\n')
-    return this.renderCard('pgr_help/account', {
-      name: d.roleName || binding.name || '未命名',
-      uid: d.roleId || binding.uid,
-      server: d.serverName || `server ${binding.serverId}`,
-      level: d.level ?? '?',
-      rank: d.rank ?? '',
-      avatar: d.headIconUrl || '',
-    }, text)
-  }
-
   async daily(binding) {
     if (!(await this.ensureToken(binding))) return
     const r = await api.dailyData(binding.uid, binding.serverId, binding.token)
@@ -518,97 +521,181 @@ export class pgr extends plugin {
   }
 
 
-  async base(binding) {
+  /** pgr面板 <角色名>：角色详情面板（立绘 + 属性 + 武器 + 意识 + 共鸣） */
+  async panel(binding, name) {
     if (!(await this.ensureToken(binding))) return
-    const r = await api.baseData(binding.uid, binding.serverId, binding.token)
-    if (!r.ok || !r.data) return this.tokenErr(r)
-    const d = r.data
-    const numPct = (s) => {
-      const n = parseFloat(String(s || '').replace('%', ''))
-      return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null
+    const idx = await api.roleIndex(binding.uid, binding.serverId, binding.token)
+    if (!idx.ok || !Array.isArray(idx.data?.characterList)) return this.tokenErr(idx)
+    const all = idx.data.characterList
+    const kw = String(name || '').replace(/\s+/g, '')
+    const c = all.find(x => String(x.bodyName || '') === kw)
+      || all.find(x => String(x.bodyName || '').includes(kw))
+      || all.find(x => kw.includes(String(x.bodyName || '')))
+    if (!c) {
+      const names = all.map(x => x.bodyName).filter(Boolean).join('、')
+      return this.reply(`没有找到角色「${name}」。已拥有：${names}`)
     }
-    const text = [
-      '【战双练度】',
-      `角色数：${d.characterCount ?? 0}　总评分：${d.roleAllScore ?? 0}`,
-      `剧情进度：${d.storyProcess ?? '?'}　涂装进度：${d.fashionProcess ?? '?'}`,
-      `成就：${d.achievement ?? 0}　活跃天数：${d.grandTotalLoginNum ?? 0}`,
-      `补给箱：${d.sgTreasureBoxCount ?? 0}/${d.sgTreasureBoxTotalCount ?? 0}`,
-    ].join('\n')
-    return this.renderCard('pgr_help/base', {
-      name: binding.name || '未命名',
+
+    const rd = await api.roleDetail(binding.uid, binding.serverId, c.bodyId, binding.token)
+    if (!rd.ok || !rd.data?.character) return this.tokenErr(rd)
+    const ch = rd.data.character
+    const body = ch.body || {}
+    const wi = ch.weaponInfo || {}
+
+    const EL_SET = new Set(['物理', '火', '雷', '冰', '暗', '空', '独域'])
+    const elName = (el) => { const ps = String(el || '').split(',').map(s => s.trim()); return ps.find(p => EL_SET.has(p)) || ps[0] || '' }
+    const EL_COLOR = { '雷': 'lei', '冰': 'bing', '火': 'huo', '空': 'kong', '物理': 'wuli', '暗': 'an', '独域': 'mixed' }
+    const EF_SET = new Set(['覆冰', '焚烧', '熠光', '电束', '真意斩', '紊乱', '黯衍'])
+
+    const weapon = wi.weapon || {}
+    const suit = wi.suit || {}
+    const resonance = (wi.resonanceList || []).map(r => ({ name: r.name, icon: r.iconUrl, desc: r.skillDescription }))
+    // 意识/芯片套装（chipSuitList：通常 2 套）
+    const chipSuits = (ch.chipSuitList || []).map(s => ({
+      name: s.name, icon: s.iconUrl, num: s.num,
+      desc: s.descriptionSix || s.descriptionFour || s.descriptionTwo || '',
+    }))
+    // 6 部位共鸣
+    const chips = (ch.chipResonanceList || []).map(s => ({
+      site: s.site,
+      icon: s.chipIconUrl,
+      name: s.chipName,
+      super: { awake: s.superAwake, desc: s.superDescription, icon: s.superSlotIconUrl },
+      sub: { awake: s.subAwake, desc: s.subDescription, icon: s.subSlotIconUrl },
+    }))
+
+    const data = {
+      name: body.bodyName || c.bodyName,
+      roleName: body.roleName || '',
       uid: binding.uid,
       server: `server ${binding.serverId}`,
-      characterCount: d.characterCount ?? 0,
-      roleAllScore: d.roleAllScore ?? 0,
-      achievement: d.achievement ?? 0,
-      loginNum: d.grandTotalLoginNum ?? 0,
-      storyProcess: d.storyProcess ?? '—',
-      storyPct: numPct(d.storyProcess),
-      fashionProcess: d.fashionProcess ?? '—',
-      fashionPct: numPct(d.fashionProcess),
-      boxCount: d.sgTreasureBoxCount ?? 0,
-      boxTotal: d.sgTreasureBoxTotalCount ?? 0,
-      scoreTitle: d.scoreTitleCount ?? 0,
-    }, text)
+      element: body.element || c.element,
+      elKey: EL_COLOR[elName(body.element || c.element)] || 'an',
+      elPng: elName(body.element || c.element),
+      elementDetail: body.elementDetail || '',
+      effect: (body.effect || c.effect || ''),
+      efIcon: (() => {
+        const ef = body.effect || c.effect || ''
+        return EF_SET.has(ef) && fs.existsSync(path.join(process.cwd(), 'plugins/HoYoGet-Plugin/resources/pgr_help/effect', ef + '.png'))
+          ? `pgr_help/effect/${ef}.png` : ''
+      })(),
+      career: body.career || '',
+      careerIcon: (() => {
+        const cr = body.career || ''
+        return cr && fs.existsSync(path.join(process.cwd(), 'plugins/HoYoGet-Plugin/resources/pgr_help/career', cr + '.png'))
+          ? `pgr_help/career/${cr}.png` : ''
+      })(),
+      grade: ch.grade || c.grade || '',
+      fightAbility: ch.fightAbility ?? c.fightAbility ?? 0,
+      level: c.level ?? '?',
+      // 立绘用大头像（132px 圆足够）；imgUrl 是 2000×3240 全身大图，塞小圆里既糊又拖慢加载
+      portrait: body.iconUrl || c.iconUrl || '',
+      icon: body.iconUrl || c.iconUrl || '',
+      weapon: { name: weapon.name, icon: weapon.iconUrl, skill: weapon.skillName, desc: weapon.skillDescription, overrun: wi.overRunLevel ?? 0, maxOverrun: wi.maxOverrunLevel ?? 0, quality: wi.quality ?? 0 },
+      suit: { name: suit.name, icon: suit.iconUrl, two: suit.skillDescriptionTwo, four: suit.skillDescriptionFour, six: suit.skillDescriptionSix },
+      resonance,
+      chipSuits,
+      chips,
+    }
+
+    const text = [
+      `【战双面板】${data.name} ${data.roleName}`,
+      `元素 ${data.element}${data.effect ? '/' + data.effect : ''} · ${data.career} · 评级 ${data.grade} · 战力 ${data.fightAbility}`,
+      `武器：${weapon.name || '—'}${suit.name ? `　意识：${suit.name}` : ''}`,
+    ].join('\n')
+
+    // 把所有远程图本地化（立绘/武器/意识/共鸣图标），渲染不依赖网络时序
+    try {
+      const [p, w, ...rest] = await Promise.all([
+        localizeImage(data.portrait, 'portrait'),
+        localizeImage(data.weapon.icon, 'weapon'),
+        ...data.chipSuits.map((s, i) => localizeImage(s.icon, `suit${i}`)),
+        ...data.chips.map((c2, i) => localizeImage(c2.icon, `chip${i}`)),
+        ...data.chips.flatMap((c2, i) => [localizeImage(c2.super.icon, `sup${i}`), localizeImage(c2.sub.icon, `sub${i}`)]),
+        ...data.resonance.map((r, i) => localizeImage(r.icon, `reso${i}`)),
+      ])
+      if (p) data.portrait = p
+      if (w) data.weapon.icon = w
+      // rest 已去掉 portrait / weapon，从 index 0 开始就是 chipSuits
+      let k = 0
+      for (let i = 0; i < data.chipSuits.length; i++) { if (rest[k]) data.chipSuits[i].icon = rest[k]; k++ }
+      for (let i = 0; i < data.chips.length; i++) { if (rest[k]) data.chips[i].icon = rest[k]; k++ }
+      for (let i = 0; i < data.chips.length; i++) { if (rest[k]) data.chips[i].super.icon = rest[k]; k++; if (rest[k]) data.chips[i].sub.icon = rest[k]; k++ }
+      for (let i = 0; i < data.resonance.length; i++) { if (rest[k]) data.resonance[i].icon = rest[k]; k++ }
+    } catch { /* ignore, 回退用远程 URL */ }
+
+    return this.renderCard('pgr_help/panel', data, text)
   }
 
-  async roleIndex(binding) {
+  /** pgr主页：账号 + 练度 + 角色列表 合并成一张大图 */
+  async home(binding) {
     if (!(await this.ensureToken(binding))) return
-    const r = await api.roleIndex(binding.uid, binding.serverId, binding.token)
-    if (!r.ok || !r.data) return this.tokenErr(r)
-    const all = Array.isArray(r.data.characterList) ? r.data.characterList : []
-    if (!all.length) return this.reply('没有角色数据。')
+    const [accR, baseR, idxR] = await Promise.all([
+      api.accountData(binding.uid, binding.serverId, binding.token),
+      api.baseData(binding.uid, binding.serverId, binding.token),
+      api.roleIndex(binding.uid, binding.serverId, binding.token),
+    ])
+    if (!accR.ok && !baseR.ok && !idxR.ok) return this.tokenErr(accR.ok ? (baseR.ok ? idxR : baseR) : accR)
 
-    // 官方图标按名称取本地 png（来自 PGRUID）；组合属性取第一个（如 暗,独域 → 暗）
+    const a = accR.ok ? (accR.data || {}) : {}
+    const bd = baseR.ok ? (baseR.data || {}) : {}
+    const all = (idxR.ok && Array.isArray(idxR.data?.characterList)) ? idxR.data.characterList : []
+
     const EL_SET = new Set(['物理', '火', '雷', '冰', '暗', '空', '独域'])
-    const elName = (el) => {
-      const parts = String(el || '').split(',').map(s => s.trim())
-      return parts.find(p => EL_SET.has(p)) || parts[0] || ''
-    }
+    const elName = (el) => { const ps = String(el || '').split(',').map(s => s.trim()); return ps.find(p => EL_SET.has(p)) || ps[0] || '' }
     const EF_SET = new Set(['覆冰', '焚烧', '熠光', '电束', '真意斩', '紊乱', '黯衍'])
-    // 元素 → CSS 配色 key（用于卡片光条/头像环配色）
     const EL_COLOR = { '雷': 'lei', '冰': 'bing', '火': 'huo', '空': 'kong', '物理': 'wuli', '暗': 'an', '独域': 'mixed' }
     const elKey = (el) => EL_COLOR[elName(el)] || 'an'
-    // 按战力降序，取前 N
-    const SHOW = 60
-    const sorted = [...all].sort((a, b) => (b.fightAbility || 0) - (a.fightAbility || 0))
+    const numPct = (s) => { const n = parseFloat(String(s || '').replace('%', '')); return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : null }
+
+    const SHOW = 40
+    const sorted = [...all].sort((x, y) => (y.fightAbility || 0) - (x.fightAbility || 0))
     const maxPower = sorted[0]?.fightAbility || 0
     const roles = sorted.slice(0, SHOW).map(c => ({
-      name: c.bodyName || '?',
-      level: c.level ?? '?',
-      element: c.element || '',
+      name: c.bodyName || '?', level: c.level ?? '?', element: c.element || '',
       elKey: elKey(c.element),
       elIcon: elName(c.element) ? `pgr_help/element/${elName(c.element)}.png` : '',
       effect: c.effect || '',
       efIcon: EF_SET.has(c.effect) ? `pgr_help/effect/${c.effect}.png` : '',
       rank: c.roleRank || '',
       grade: c.grade || (c.quality ? 'S'.repeat(Math.min(c.quality, 6)) : ''),
-      quality: c.quality || 0,
       q5: (c.quality || 0) >= 5,
       icon: c.iconUrl || '',
       fightAbility: c.fightAbility ?? 0,
       powerPct: maxPower ? Math.max(8, Math.round(((c.fightAbility || 0) / maxPower) * 100)) : 8,
     }))
 
-    // 头部头像用账号头像
-    let avatar = ''
-    try {
-      const acc = await api.accountData(binding.uid, binding.serverId, binding.token)
-      avatar = acc?.data?.headIconUrl || ''
-    } catch { /* ignore */ }
+    const text = [
+      `【战双主页】${a.roleName || binding.name || ''}`,
+      `UID ${a.roleId || binding.uid} · ${a.serverName || ('server ' + binding.serverId)} · 等级 ${a.level ?? '?'}${a.rank ? ' · 段位 ' + a.rank : ''}`,
+      `角色数 ${bd.characterCount ?? all.length} · 总评分 ${bd.roleAllScore ?? '?'} · 成就 ${bd.achievement ?? 0}`,
+      `剧情 ${bd.storyProcess ?? '?'} · 涂装 ${bd.fashionProcess ?? '?'}`,
+      `角色列表（按战力前 ${roles.length}/${all.length}）：`,
+      ...roles.map(c => `· ${c.name} Lv.${c.level} ${c.element}${c.grade ? ' ' + c.grade : ''}`),
+    ].join('\n')
 
-    const text = [`【战双角色列表】共 ${all.length} 名`]
-    for (const c of roles) text.push(`· ${c.name}　Lv.${c.level}　${c.element}${c.grade ? `　${c.grade}` : ''}`)
-    return this.renderCard('pgr_help/roles', {
-      name: binding.name || '未命名',
-      uid: binding.uid,
-      server: `server ${binding.serverId}`,
-      avatar,
+    return this.renderCard('pgr_help/home', {
+      name: a.roleName || binding.name || '未命名',
+      uid: a.roleId || binding.uid,
+      server: a.serverName || `server ${binding.serverId}`,
+      level: a.level ?? '?',
+      rank: a.rank ?? '',
+      avatar: a.headIconUrl || '',
+      characterCount: bd.characterCount ?? all.length,
+      roleAllScore: bd.roleAllScore ?? '—',
+      achievement: bd.achievement ?? '—',
+      loginNum: bd.grandTotalLoginNum ?? '—',
+      storyProcess: bd.storyProcess ?? '—',
+      storyPct: numPct(bd.storyProcess),
+      fashionProcess: bd.fashionProcess ?? '—',
+      fashionPct: numPct(bd.fashionProcess),
+      boxCount: bd.sgTreasureBoxCount ?? '—',
+      boxTotal: bd.sgTreasureBoxTotalCount ?? '—',
       total: all.length,
-      shown: Math.min(SHOW, all.length),
-      more: all.length > SHOW,
+      shown: roles.length,
+      more: all.length > roles.length,
       roles,
-    }, text.join('\n'))
+    }, text)
   }
 
   async sign(binding) {

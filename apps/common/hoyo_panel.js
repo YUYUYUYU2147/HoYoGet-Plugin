@@ -1824,6 +1824,9 @@ export class hoyo_panel extends plugin {
    */
   async accept(e) {
     const msg = String(e?.msg || '')
+    /* 战双/库街区 的「面板」由 PGR 模块（pgr面板）处理：带 pgr/战双/帕弥什 前缀一律放行，
+       否则会被当成原神/星铁角色名（如「pgr深红囚影面板」）拼出空面板图 */
+    if (/^[#*%!＃＊％！]?\s*(?:米哈游)?\s*(?:pgr|战双|战双帕弥什|帕弥什)/i.test(msg)) return
     if (ORIGINAL_REG.test(msg)) {
       this.e = e
       await this.panelOriginal(e)

@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/panel.css">
+</head>
+<body {{sys.scale}}>
+  <main class="pgr-panel el-{{elKey}}" id="container">
+    <div class="scanline"></div>
+
+    <!-- 顶部：立绘 + 基本信息 -->
+    <header class="p-head">
+      <div class="p-portrait">
+        {{if portrait}}<img src="{{portrait}}" alt="" onerror="this.parentNode.classList.add('ph')">{{/if}}
+        <span class="p-grade">{{grade}}</span>
+      </div>
+      <div class="p-headinfo">
+        <div class="p-names">
+          <span class="p-role">{{roleName}}</span>
+          <span class="p-name">{{name}}</span>
+        </div>
+        <div class="p-badges">
+          <span class="p-el"><img src="{{ppath}}pgr_help/element/{{elPng}}.png" alt="" onerror="this.remove()">{{element}}</span>
+          {{if effect}}<span class="p-tag{{if efIcon}} has-ico{{/if}}">{{if efIcon}}<img src="{{ppath}}{{efIcon}}" alt="" onerror="this.remove()">{{/if}}{{effect}}</span>{{/if}}
+          {{if career}}<span class="p-tag{{if careerIcon}} has-ico{{/if}}">{{if careerIcon}}<img src="{{ppath}}{{careerIcon}}" alt="" onerror="this.remove()">{{/if}}{{career}}</span>{{/if}}
+          <span class="p-tag lv">Lv.{{level}}</span>
+        </div>
+        <div class="p-power">
+          <span class="p-k">战力</span>
+          <span class="p-v">{{fightAbility}}</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="divider"><span>◤</span><i></i><span>◢</span></div>
+
+    <!-- 武器 -->
+    <section class="p-sec">
+      <div class="p-sec-head"><h2>武器</h2><span class="en">WEAPON</span></div>
+      <div class="wep-card">
+        <div class="wep-ico">{{if weapon.icon}}<img src="{{weapon.icon}}" alt="">{{/if}}</div>
+        <div class="wep-body">
+          <div class="wep-name">{{weapon.name}}{{if weapon.quality}}<span class="wep-star">{{weapon.quality}}★</span>{{/if}}</div>
+          {{if weapon.skill}}<div class="wep-skill">{{weapon.skill}}{{if weapon.overrun}}<span class="wep-overrun">超频 {{weapon.overrun}}</span>{{/if}}</div>{{/if}}
+          {{if weapon.desc}}<div class="wep-desc">{{weapon.desc}}</div>{{/if}}
+        </div>
+      </div>
+      {{if resonance.length}}
+      <div class="reso-list">
+        {{each resonance r}}
+        <div class="reso"><span class="reso-name">{{r.name}}</span><span class="reso-desc">{{r.desc}}</span></div>
+        {{/each}}
+      </div>
+      {{/if}}
+    </section>
+
+    <!-- 意识套装（可能多套：chipSuitList） -->
+    {{if chipSuits.length}}
+    <section class="p-sec">
+      <div class="p-sec-head"><h2>意识套装</h2><span class="en">MEMORY&nbsp;SET</span></div>
+      <div class="suit-list">
+        {{each chipSuits s}}
+        <div class="suit-card">
+          {{if s.icon}}<div class="suit-ico"><img src="{{s.icon}}" alt=""></div>{{/if}}
+          <div class="suit-body">
+            <div class="suit-name">{{s.name}}{{if s.num}}<span class="suit-num">{{s.num}} 件套</span>{{/if}}</div>
+            {{if s.desc}}<div class="suit-eff">{{s.desc}}</div>{{/if}}
+          </div>
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    <!-- 共鸣（6 部位，每部位上位/下位共鸣词条 + 图标） -->
+    {{if chips.length}}
+    <section class="p-sec">
+      <div class="p-sec-head"><h2>意识共鸣</h2><span class="en">RESONANCE</span></div>
+      <div class="chip-grid">
+        {{each chips c}}
+        <div class="chip">
+          <div class="chip-top">
+            <span class="chip-site">意识 {{c.site}}</span>
+            <span class="chip-name">{{c.name}}</span>
+          </div>
+          <div class="reso-cols">
+            <div class="reso-col super">
+              <div class="reso-ico big">{{if c.super.icon}}<img src="{{c.super.icon}}" alt="">{{/if}}</div>
+              <div class="reso-body">
+                <span class="reso-tag">上位共鸣</span>
+                <span class="reso-txt">{{c.super.desc || '—'}}</span>
+              </div>
+            </div>
+            <div class="reso-col sub">
+              <div class="reso-ico big">{{if c.sub.icon}}<img src="{{c.sub.icon}}" alt="">{{/if}}</div>
+              <div class="reso-body">
+                <span class="reso-tag">下位共鸣</span>
+                <span class="reso-txt">{{c.sub.desc || '—'}}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/if}}
+
+    <div class="foot">
+      <span>战双帕弥什 · 库街区</span>
+      <span class="stamp">PUNISHING&nbsp;GRAY&nbsp;RAVEN</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>
