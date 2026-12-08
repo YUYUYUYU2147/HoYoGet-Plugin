@@ -339,6 +339,8 @@ pgr_guide_forward: on
 pgr_guide_authors: '10008124'
 #自定义搜索关键词前缀（可选）：默认“角色名 攻略”，可改成“角色名 一图流”等，多个用逗号分隔
 pgr_guide_keywords: '攻略,一图流,养成'
+#黑卡预估来源帖（伊甸作战室 版本奖励资源统计）；pgr黑卡预估 直接发该帖图片
+pgr_estimate_post: '1567581776133042176'
 
 #原神/星铁深渊速报图片仓库（每行一个，留空用默认Abyss仓库）
 abyss_report_repos: |-

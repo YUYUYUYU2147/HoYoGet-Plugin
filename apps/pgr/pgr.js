@@ -10,6 +10,7 @@ const HELP = [
   '  pgr角色                  账号角色列表（等级/服务器/段位）',
   '  pgr体力                  血清 / 委托 / 活跃 / Boss 日程',
   '  pgr资源                  当前黑卡与研发资源 + 近半年汇总',
+  '  pgr黑卡预估              伊甸作战室版本奖励资源统计图',
   '  pgr练度                  角色数 / 总评分 / 剧情 / 涂装等',
   '  pgr角色列表              box 内角色（等级/属性/品质）',
   '  pgr签到                  战双游戏签到 + 库街区社区签到',
@@ -41,6 +42,7 @@ const HELP_GROUPS = [
     items: [
       { key: 'pgr体力', desc: '血清 / 委托 / 活跃度 / Boss 日程' },
       { key: 'pgr资源', desc: '当前黑卡与研发资源 + 近半年汇总' },
+      { key: 'pgr黑卡预估', desc: '伊甸作战室版本奖励资源统计图' },
     ],
   },
   {
@@ -153,6 +155,7 @@ export class pgr extends plugin {
     if (rest === '角色' || rest === '账号' || rest === '信息') return this.account(binding)
     if (/^(体力|血清|日常|便笺)$/.test(rest)) return this.daily(binding)
     if (/^(资源|黑卡|流水)$/.test(rest)) return this.resource(binding)
+    if (/^(黑卡预估|预估|黑卡预测|预估黑卡)$/.test(rest)) return this.estimate(binding)
     if (/^(练度|box|BOX)$/.test(rest)) return this.base(binding)
     if (/^(角色列表|box角色|角色盒)$/.test(rest)) return this.roleIndex(binding)
     return this.reply(`没有这条指令。\n${HELP}`)
@@ -466,6 +469,54 @@ export class pgr extends plugin {
       err,
     }, textLines.join('\n'))
   }
+
+  /** 黑卡预估：用当前月已得 + 近半年月均，推算本月/月底可得黑卡 */
+  async estimate() {
+    const cfg = config() || {}
+    // 黑卡预估来源帖（伊甸作战室 版本奖励资源统计）；可在锅巴「战双攻略源」配置 pgr_estimate_post
+    const postId = String(cfg.pgr_estimate_post || '1567581776133042176').trim()
+    if (!/^\d{6,}$/.test(postId)) return this.reply('黑卡预估来源帖 ID 无效，请在锅巴「战双攻略源」检查 pgr_estimate_post')
+
+    await this.reply('正在获取黑卡预估图，请稍后…', true, { recallMsg: 60 })
+
+    // 先取详情图集，失败或为空再退回搜索结果 imgContent
+    let images = []
+    let title = ''
+    let nick = ''
+    try {
+      const d = await api.postDetail(postId, '')
+      if (d.ok && d.data?.images?.length) {
+        images = d.data.images
+        title = d.data.title
+        nick = d.data.nickname
+      }
+    } catch { /* ignore */ }
+    if (!images.length) {
+      try {
+        const s = await api.searchPosts({ keyword: (title || '版本奖励资源统计'), pageIndex: 1, pageSize: 20 }, '')
+        const hit = (s.data || []).find(p => p.postId === postId) || (s.data || []).find(p => p.images.length)
+        if (hit) { images = hit.images; title = title || hit.title; nick = nick || hit.nickname }
+      } catch { /* ignore */ }
+    }
+
+    if (!images.length) return this.reply('未取到黑卡预估图，请稍后重试，或在锅巴「战双攻略源」更换 pgr_estimate_post。', true)
+
+    images = images.filter(Boolean).slice(0, 9)
+    const lines = [`【战双黑卡预估】${title ? title : ''}`.trim()]
+    if (nick) lines.push(`作者：${nick}`)
+    lines.push(`原帖：https://www.kurobbs.com/postDetail.html?postId=${postId}`)
+    const segs = images.map(u => segment.image(u))
+    const nodes = [[lines.join('\n'), segs[0]]]
+    for (const seg of segs.slice(1)) nodes.push([seg])
+
+    if (cfg.pgr_guide_forward === 'off') {
+      for (const item of nodes) await this.e.reply(item)
+    } else {
+      await this.e.reply(await makeForwardMsg(this.e, nodes, '战双黑卡预估'))
+    }
+    return true
+  }
+
 
   async base(binding) {
     if (!(await this.ensureToken(binding))) return
