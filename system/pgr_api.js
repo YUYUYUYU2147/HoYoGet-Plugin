@@ -319,6 +319,23 @@ export async function postDetail(postId, token = '') {
   }
 }
 
+/** 库街区公告/活动列表：POST /forum/companyEvent/findEventList，gameId=2。匿名可拉 */
+export async function announceList({ eventType = 1, pageSize = 20, gameId = GAME_ID } = {}, token = '') {
+  const data = { gameId, pageSize, eventType }
+  const r = await post(`${BASE}/forum/companyEvent/findEventList`, data, token, { headers: communityHeaders(token) })
+  if (!r.ok) return r
+  const raw = r.data?.list || r.data?.postList || []
+  const items = (Array.isArray(raw) ? raw : []).map((x) => ({
+    id: String(x?.id || ''),
+    postId: String(x?.postId || ''),
+    title: String(x?.postTitle || x?.title || '').replace(/<\/?em>/g, ''),
+    cover: String(x?.coverUrl || x?.cover || ''),
+    type: Number(x?.eventType ?? eventType),
+    time: Math.floor(Number(x?.publishTime || x?.firstPublishTime || x?.shelveTime || 0) / 1000) || 0,
+  })).filter((x) => x.postId)
+  return { ok: true, code: 200, msg: '', data: items }
+}
+
 export { URLS, GAME_ID }
 
 

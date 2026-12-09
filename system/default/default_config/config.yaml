@@ -348,6 +348,14 @@ pgr_redeem_keywords: '前瞻兑换码'
 pgr_redeem_pin: ''
 #已知/确认的最新兑换码（逗号分隔）：粘连时按这些精确匹配；留空仅靠自动提取
 pgr_redeem_known: ''
+#库街区公告资讯推送：定时轮询战双公告，有新的推送配置的群（锅巴可配群/开关/间隔/类型）
+pgr_announce_enable: false
+#推送群号（逗号分隔），留空不推
+pgr_announce_groups: ''
+#轮询间隔（分钟）
+pgr_announce_interval: 30
+#推送的公告类型：1=活动, 3=公告, 2=资讯（逗号分隔；默认定时只推资讯 2，可填 1,2,3）
+pgr_announce_types: '2'
 
 #原神/星铁深渊速报图片仓库（每行一个，留空用默认Abyss仓库）
 abyss_report_repos: |-

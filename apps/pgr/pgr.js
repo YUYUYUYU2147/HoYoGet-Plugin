@@ -160,6 +160,8 @@ export class pgr extends plugin {
     const binding = getBinding(this.e.user_id)
 
     if (!rest || /^(帮助|help|用法)$/i.test(rest)) return this.help()
+    // 「pgr公告/资讯」由独立的公告推送插件（pgr_announce）处理，这里放行
+    if (/^(公告|资讯|新闻|活动|公告栏|活动栏)$/.test(rest)) return false
     if (/^绑定/.test(rest)) return this.bind(rest.replace(/^绑定\s*/, ''))
     if (/^(解绑|删除绑定|取消绑定)$/.test(rest)) return this.unbind()
     // 攻略不需要绑定账号，先于绑定校验。支持「pgr攻略 角色」与「pgr角色攻略」两种写法
@@ -185,7 +187,8 @@ export class pgr extends plugin {
     if (/^(体力|血清|日常|便笺)$/.test(rest)) return this.daily(binding)
     if (/^(资源|黑卡|流水)$/.test(rest)) return this.resource(binding)
     if (/^(黑卡预估|预估|黑卡预测|预估黑卡)$/.test(rest)) return this.estimate(binding)
-    return this.reply(`没有这条指令。\n${HELP}`)
+    // 未命中：静默放行，不回复（避免刷屏的「没有这条指令 + 完整帮助」）
+    return false
   }
 
   reply(msg) {

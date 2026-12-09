@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <link rel="stylesheet" href="{{ppath}}pgr_help/announce.css">
+</head>
+<body {{sys.scale}}>
+  <main class="ann" id="container">
+    <div class="scanline"></div>
+    <header class="ann-head">
+      <div class="ann-title">{{boardTitle || '库街区公告资讯'}}</div>
+      <div class="ann-sub">KURO&nbsp;BBS&nbsp;·&nbsp;ANNOUNCEMENT</div>
+    </header>
+
+    {{each games g}}
+    <section class="gblock g-{{g.key}}">
+      <div class="ghead">
+        <span class="gdot"></span>
+        <span class="gname">{{g.name}}</span>
+        <span class="gen">{{g.en}}</span>
+        <span class="gcount">{{g.items.length}} 条</span>
+      </div>
+      <div class="glist">
+        {{each g.items it}}
+        <div class="aitem">
+          <div class="aico">
+            {{if it.cover}}<img src="{{it.cover}}" alt="" onerror="this.remove()">{{/if}}
+          </div>
+          <div class="abody">
+            <div class="atitle">{{it.title}}</div>
+            <div class="ameta">{{it.date}}{{if it.typeName}} · {{it.typeName}}{{/if}}</div>
+          </div>
+        </div>
+        {{/each}}
+      </div>
+    </section>
+    {{/each}}
+
+    <div class="foot">
+      <span>库里街区 · kurobbs</span>
+      <span class="stamp">KUROBBS&nbsp;NEWS</span>
+    </div>
+    <div class="logo">{{@copy()}}</div>
+  </main>
+</body>
+</html>

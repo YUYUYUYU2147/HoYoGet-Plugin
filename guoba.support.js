@@ -564,6 +564,37 @@ export const supportGuoba = () => {
         component: 'Input',
       },
       {
+        field: 'pgr_announce_enable',
+        label: '库街区公告推送 开关',
+        helpMessage: '定时轮询战双库街区公告，有新的推送到下方配置的群；首次开启只记录已读不补推历史',
+        component: 'Switch',
+      },
+      {
+        field: 'pgr_announce_groups',
+        label: '公告推送群',
+        helpMessage: '选择要推送公告的群；留空不推。可发「pgr公告」预览最近公告',
+        component: 'Select',
+        componentProps: {
+          mode: 'multiple',
+          allowAdd: true,
+          allowDel: true,
+          options: groupList,
+        },
+      },
+      {
+        field: 'pgr_announce_interval',
+        label: '公告推送间隔（分钟）',
+        helpMessage: '每多少分钟检查一次新公告，默认 30',
+        component: 'InputNumber',
+        componentProps: { min: 5, max: 1440, step: 5 },
+      },
+      {
+        field: 'pgr_announce_types',
+        label: '公告类型',
+        helpMessage: '1=活动, 2=资讯；可填 2 或 1,2。默认只推资讯',
+        component: 'Input',
+      },
+      {
         component: 'SOFT_GROUP_BEGIN',
         label: '过码（撞米游社风控 1034 时用）',
       },
@@ -1754,6 +1785,10 @@ export const supportGuoba = () => {
         pgr_redeem_keywords: cfg.pgr_redeem_keywords || '前瞻兑换码',
         pgr_redeem_pin: cfg.pgr_redeem_pin || '',
         pgr_redeem_known: cfg.pgr_redeem_known || '',
+        pgr_announce_enable: cfg.pgr_announce_enable === true,
+        pgr_announce_groups: parseGroupValue(cfg.pgr_announce_groups),
+        pgr_announce_interval: Number(cfg.pgr_announce_interval) || 30,
+        pgr_announce_types: cfg.pgr_announce_types || '2',
         abyss_report_repos: cfg.abyss_report_repos || 'https://cnb.cool/JIUXJIU/Abyss/-/git/raw/main\nhttps://cnb.cool/JIUXJIU/AbyssBeta/-/git/raw/main',
         abyss_report_gs_version: cfg.abyss_report_gs_version || '',
         abyss_report_sr_version: cfg.abyss_report_sr_version || '',
@@ -1823,6 +1858,7 @@ export const supportGuoba = () => {
         abyss_report_sr_invasion: data.abyss_report_sr_invasion,
         pgr_guide_enable: data.pgr_guide_enable,
         pgr_redeem_enable: data.pgr_redeem_enable,
+        pgr_announce_enable: data.pgr_announce_enable,
       }
       /* 数据模式单独处理：只认 official / test 两个值，其它一律当正式服。
          之前这个字段只在群指令里写盘，锅巴面板改完存不进去 ——
@@ -2062,6 +2098,9 @@ export const supportGuoba = () => {
       yaml.set(_path + 'config.yaml', 'pgr_redeem_keywords', String(data.pgr_redeem_keywords || '').trim())
       yaml.set(_path + 'config.yaml', 'pgr_redeem_pin', String(data.pgr_redeem_pin || '').trim())
       yaml.set(_path + 'config.yaml', 'pgr_redeem_known', String(data.pgr_redeem_known || '').trim())
+      yaml.set(_path + 'config.yaml', 'pgr_announce_groups', parseMultiList(data.pgr_announce_groups).join(','))
+      yaml.set(_path + 'config.yaml', 'pgr_announce_interval', Math.min(1440, Math.max(5, Number(data.pgr_announce_interval) || 30)))
+      yaml.set(_path + 'config.yaml', 'pgr_announce_types', String(data.pgr_announce_types || '2').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_repos', String(data.abyss_report_repos || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_gs_version', String(data.abyss_report_gs_version || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_sr_version', String(data.abyss_report_sr_version || '').trim())
