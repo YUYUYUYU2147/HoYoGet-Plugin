@@ -356,6 +356,12 @@ pgr_announce_groups: ''
 pgr_announce_interval: 30
 #推送的公告类型：1=活动, 3=公告, 2=资讯（逗号分隔；默认定时只推资讯 2，可填 1,2,3）
 pgr_announce_types: '2'
+#鸣潮兑换码：ww兑换码（4399汇总为主 + loping151备），本地按有效期过滤
+ww_code_enable: true
+#发送方式：on=合并转发(日期/码分条)，off=逐条
+ww_code_forward: on
+#loping151 备用服务的 WavesToken（可选，4399 失败时用）
+ww_waves_token: ''
 
 #原神/星铁深渊速报图片仓库（每行一个，留空用默认Abyss仓库）
 abyss_report_repos: |-

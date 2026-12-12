@@ -596,6 +596,34 @@ export const supportGuoba = () => {
       },
       {
         component: 'SOFT_GROUP_BEGIN',
+        label: '鸣潮兑换码',
+      },
+      {
+        field: 'ww_code_enable',
+        label: '鸣潮兑换码 开关',
+        helpMessage: 'ww兑换码 / 鸣潮兑换码：4399 鸣潮专区汇总为主，loping151 备用；本地按有效期过滤',
+        component: 'Switch',
+      },
+      {
+        field: 'ww_code_forward',
+        label: '发送方式',
+        helpMessage: 'on=合并转发（日期/兑换码分条，便于复制）；off=逐条发送',
+        component: 'RadioGroup',
+        componentProps: {
+          options: [
+            { label: '合并转发', value: 'on' },
+            { label: '逐条发送', value: 'off' },
+          ],
+        },
+      },
+      {
+        field: 'ww_waves_token',
+        label: 'loping151 WavesToken（可选）',
+        helpMessage: '4399 拉取失败时的备用服务 token，平时可留空',
+        component: 'Input',
+      },
+      {
+        component: 'SOFT_GROUP_BEGIN',
         label: '过码（撞米游社风控 1034 时用）',
       },
       {
@@ -1789,6 +1817,9 @@ export const supportGuoba = () => {
         pgr_announce_groups: parseGroupValue(cfg.pgr_announce_groups),
         pgr_announce_interval: Number(cfg.pgr_announce_interval) || 30,
         pgr_announce_types: cfg.pgr_announce_types || '2',
+        ww_code_enable: cfg.ww_code_enable !== false,
+        ww_code_forward: cfg.ww_code_forward || 'on',
+        ww_waves_token: cfg.ww_waves_token || '',
         abyss_report_repos: cfg.abyss_report_repos || 'https://cnb.cool/JIUXJIU/Abyss/-/git/raw/main\nhttps://cnb.cool/JIUXJIU/AbyssBeta/-/git/raw/main',
         abyss_report_gs_version: cfg.abyss_report_gs_version || '',
         abyss_report_sr_version: cfg.abyss_report_sr_version || '',
@@ -1859,6 +1890,7 @@ export const supportGuoba = () => {
         pgr_guide_enable: data.pgr_guide_enable,
         pgr_redeem_enable: data.pgr_redeem_enable,
         pgr_announce_enable: data.pgr_announce_enable,
+        ww_code_enable: data.ww_code_enable,
       }
       /* 数据模式单独处理：只认 official / test 两个值，其它一律当正式服。
          之前这个字段只在群指令里写盘，锅巴面板改完存不进去 ——
@@ -2101,6 +2133,8 @@ export const supportGuoba = () => {
       yaml.set(_path + 'config.yaml', 'pgr_announce_groups', parseMultiList(data.pgr_announce_groups).join(','))
       yaml.set(_path + 'config.yaml', 'pgr_announce_interval', Math.min(1440, Math.max(5, Number(data.pgr_announce_interval) || 30)))
       yaml.set(_path + 'config.yaml', 'pgr_announce_types', String(data.pgr_announce_types || '2').trim())
+      yaml.set(_path + 'config.yaml', 'ww_code_forward', data.ww_code_forward === 'off' ? 'off' : 'on')
+      yaml.set(_path + 'config.yaml', 'ww_waves_token', String(data.ww_waves_token || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_repos', String(data.abyss_report_repos || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_gs_version', String(data.abyss_report_gs_version || '').trim())
       yaml.set(_path + 'config.yaml', 'abyss_report_sr_version', String(data.abyss_report_sr_version || '').trim())
