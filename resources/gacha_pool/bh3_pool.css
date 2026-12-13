@@ -9,11 +9,16 @@
 *{box-sizing:border-box;}
 html,body{margin:0;}
 body{
+  margin:0;
+  width:1180px;
   font-family:"PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
   color:var(--bh3-ink);
+  background:#0a1828;
+  overflow:hidden;
+  -webkit-font-smoothing:antialiased;
 }
 .bh3-page{
-  position:relative; width:1180px; padding:28px 30px 22px;
+  position:relative; width:1180px; box-sizing:border-box; padding:28px 30px 22px;
   background:linear-gradient(150deg,var(--bh3-bg1),var(--bh3-bg3) 60%,#0a1828);
   overflow:hidden;
 }
