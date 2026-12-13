@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+  <meta http-equiv="content-type" content="text/html;charset=utf-8" />
+  <link rel="stylesheet" type="text/css" href="{{ppath}}gacha_pool/bh3_pool.css?v=1" />
+</head>
+<body {{sys.scale}}>
+  <div class="bh3-page">
+    <div class="bh3-bg"></div>
+    <div class="bh3-grid"></div>
+
+    <!-- 顶栏 -->
+    <div class="bh3-top">
+      <div class="bh3-date">{{today}}</div>
+      <div class="bh3-tabs">
+        <span class="tab active">补给公告</span>
+        <span class="tab">角色补给</span>
+        <span class="tab">装备补给</span>
+      </div>
+      <div class="bh3-close">✕</div>
+    </div>
+
+    <div class="bh3-body">
+      <!-- 左：卡池列表 -->
+      <aside class="bh3-list">
+        {{each cards card idx}}
+        <div class="bh3-li {{idx === 0 ? 'active' : ''}}">
+          <div class="li-ver">v{{card.version || '-'}}</div>
+          <div class="li-name">{{card.title || card.type || '补给'}}</div>
+        </div>
+        {{/each}}
+      </aside>
+
+      <!-- 右：详情 -->
+      <main class="bh3-detail">
+        {{each cards card idx}}
+        <section class="bh3-sec">
+          <div class="bh3-head">
+            <span class="head-bar"></span>
+            {{if card.type}}<span class="head-tag">{{card.type}}</span>{{/if}}
+            <span class="head-title">{{card.title || card.s || '补给'}}</span>
+          </div>
+
+          {{if card.img}}
+          <div class="bh3-banner"><img src="{{card.img}}" onerror="this.parentNode.style.display='none'" /></div>
+          {{/if}}
+
+          {{if card.quote}}
+          <div class="bh3-quote">「{{card.quote}}」</div>
+          {{/if}}
+
+          <div class="bh3-block">
+            <div class="blk-desc">{{card.desc}}</div>
+          </div>
+
+          {{if card.up}}
+          <div class="bh3-up">
+            {{each card.up item}}
+            <div class="up-pill {{item.rank}}">
+              <span class="up-rank">{{item.rank}}</span>
+              <span class="up-name">{{item.name}}</span>
+            </div>
+            {{/each}}
+          </div>
+          {{/if}}
+
+          <div class="bh3-meta">
+            {{if card.time}}<span class="m-item"><i>时间</i>{{card.time}}</span>{{/if}}
+            {{if card.openLevel}}<span class="m-item"><i>开放等级</i>{{card.openLevel}}</span>{{/if}}
+          </div>
+        </section>
+        {{/each}}
+      </main>
+    </div>
+
+    <div class="bh3-footer">{{@copy()}}</div>
+  </div>
+</body>
+</html>

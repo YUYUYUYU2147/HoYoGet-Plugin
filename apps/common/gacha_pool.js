@@ -730,7 +730,51 @@ export class HoYoGetGachaPool extends plugin {
         data.markWide = data.game === '原神' || data.game === '崩坏3';
       }
     }
+    // 崩坏3：改用「资讯面板」专用模板（左列表 + 右详情，深蓝风）
+    if (data.game === '崩坏3' && data.mode === 'bh3') {
+      return render('gacha_pool/bh3_pool', this.buildBh3View(data), { e, ret: true });
+    }
     return render('gacha_pool/pool', data, { e, ret: true });
+  }
+
+  /** 把崩坏3卡池卡转换为「资讯面板」视图：补充台词 / 描述 / UP 列表 / 开放等级 / 日期 */
+  buildBh3View(data = {}) {
+    const d = new Date();
+    const pad = n => String(n).padStart(2, '0');
+    const today = `${d.getFullYear()}/${pad(d.getMonth() + 1)}/${pad(d.getDate())}`;
+    const cards = Array.isArray(data.cards) ? data.cards : [];
+    const typeName = (c) => c.type || (c.partner ? '协同补给' : (c.weapon ? '装备补给' : '角色补给'));
+    const viewCards = cards.map(c => {
+      const type = typeName(c);
+      const sName = String(c.s || '').replace(/^[-—]+$/, '').trim();
+      const aName = String(c.a || '').trim();
+      const up = [];
+      if (sName && sName !== '-') up.push({ rank: type.includes('装备') ? 'S' : 'S', name: sName });
+      if (aName && aName !== '-') up.push({ rank: type.includes('装备') ? 'A' : 'A', name: aName });
+      // 描述：用补给类型 + UP + 时间组织（数据源无现成文案时）
+      const parts = [];
+      if (type.includes('装备')) {
+        parts.push(`${type}限时开启，本期 UP 装备「${sName || '-'}」，配套圣痕：${aName || '-'}。`);
+      } else if (type.includes('服装')) {
+        parts.push(`${type}限时返场，本期主打「${aName || sName || '-'}」服装，参与补给即有机会获得。`);
+      } else if (type.includes('协同')) {
+        parts.push(`${type}限时开启，本期协同者为「${up.map(u => u.name).join('、')}」，参与补给即可获取。`);
+      } else {
+        parts.push(`${type}限时开启，本期 UP 女武神「${sName || '-'}」${aName && aName !== '-' ? `，同期 A 级：${aName}` : ''}。`);
+      }
+      if (c.time) parts.push(`开放时间：${c.time}`);
+      return {
+        ...c,
+        title: c.title || c.s || type,
+        type,
+        quote: c.quote || (type.includes('装备') ? '装备在身，力量在此凝聚。' : '与你相遇，就是最好的补给。'),
+        desc: parts.join('\n'),
+        up,
+        openLevel: c.openLevel || '',
+        time: c.time || '',
+      };
+    });
+    return { ...data, today, cards: viewCards };
   }
 
   getSectionUpNames(sections = []) {
