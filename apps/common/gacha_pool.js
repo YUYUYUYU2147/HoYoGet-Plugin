@@ -5747,13 +5747,42 @@ ${r.summary || ''}`;
 
   async bh3CurrentPool(e) {
     logger.mark('[HoYoGet][gacha_pool] 命中崩三补给菜单:', e.msg);
+    /* 优先走米游社官方公告：崩三当前会同时开多个补给（角色/角色B/装备/协同/服装/跃升/家园等），
+       本地史库 update 滞后，只取本地会漏成 1~2 个。官方公告按最新补给公告逐条成卡，能覆盖全部 UP。 */
+    let officialCards = [];
+    try {
+      const { records } = await officialPool.fetch('bh3');
+      if (Array.isArray(records) && records.length) {
+        const seen = new Set();
+        officialCards = records
+          .filter(r => /补给/.test(String(r.title || '')))
+          .map(r => this.bh3OfficialToCard(r))
+          .filter(c => c && c.title && !seen.has(c.title) && (seen.add(c.title), true));
+      }
+    } catch (err) {
+      logger.warn?.(`[HoYoGet][gacha_pool] 崩三官方公告获取失败：${err?.message || err}`);
+    }
+    if (officialCards.length) {
+      officialCards.forEach((c, i) => { c.index = i + 1; c.versionTag = `#${c.index} ${c.version || '-'}`; });
+      const markIcon = await this.getBh3HeaderSplashFromPools(officialCards, BH3_MARK_ICON);
+      return this.renderPoolImage(e, {
+        game: '崩坏3',
+        title: '崩坏3当前补给',
+        subtitle: this.formatCurrentPoolSubtitle(officialCards[0]?.version, officialCards[0]?.time, `v${this.currentVersionByGame('bh3')} · 米游社公告`),
+        mode: 'bh3',
+        poolStyle: 'bh3-current',
+        markIcon,
+        markWide: true,
+        cards: officialCards
+      });
+    }
+    // 官方不可用时回退本地史库
     const local = await this.loadBh3CurrentPools();
     if (local.length) {
       this.setCurrentVersion('bh3', local[0]?.version);
       local.forEach((c, i) => { c.index = i + 1; c.versionTag = `#${c.index} ${c.version || '-'}`; });
       await this.attachBh3OfficialCovers(local);
       const markIcon = await this.getBh3HeaderSplashFromPools(local, BH3_MARK_ICON);
-      let markWide = true;
       return this.renderPoolImage(e, {
         game: '崩坏3',
         title: '崩坏3当前卡池',
@@ -5761,25 +5790,53 @@ ${r.summary || ''}`;
         mode: 'bh3',
         poolStyle: 'bh3-current',
         markIcon,
-        markWide,
+        markWide: true,
         cards: local
       });
     }
-    // 本地无当前数据，走米游社公告接口
     const { records } = await officialPool.fetch('bh3');
     if (!records?.length) return e.reply('崩坏3当前卡池数据暂不可用。');
     const cards = records.map(r => this.officialCard(r, '崩坏3'));
-    const markIcon = BH3_MARK_ICON;
     return this.renderPoolImage(e, {
       game: '崩坏3',
       title: '崩坏3当前卡池',
       subtitle: `v${this.currentVersionByGame('bh3')} · 米游社公告`,
       mode: 'bh3',
       poolStyle: 'bh3-current',
-      markIcon,
+      markIcon: BH3_MARK_ICON,
       markWide: true,
       cards
     });
+  }
+
+  /** 官方补给公告 → 崩三卡（识别补给类型，供资讯面板展示） */
+  bh3OfficialToCard(r = {}) {
+    const title = String(r.title || '').replace(/^【补给】/, '').trim();
+    if (!title) return null;
+    let type = '角色补给';
+    if (/协同/.test(title)) type = '协同补给';
+    else if (/服装/.test(title)) type = '服装补给';
+    else if (/跃升武装|跃升补给|神之键|主题补给|武装/.test(title)) type = '跃升补给';
+    else if (/装备补给|精准补给|圣痕/.test(title)) type = '装备补给';
+    else if (/角色补给/.test(title)) type = '角色补给';
+    const s = r.up?.s ? (Array.isArray(r.up.s) ? r.up.s.join(' / ') : r.up.s) : '';
+    const a = r.up?.a ? (Array.isArray(r.up.a) ? r.up.a.join(' / ') : r.up.a) : '';
+    const img = r.cover || r.images?.[0] || '';
+    const time = r.createdAt ? new Date(r.createdAt).toLocaleString('zh-CN', { hour12: false }) : '';
+    return {
+      gameClass: 'bh3',
+      version: r.version || this.currentVersionByGame('bh3') || '-',
+      title,
+      type,
+      time,
+      s: s || '-',
+      a: a || '-',
+      img,
+      weapon: type === '装备补给',
+      partner: type === '协同补给',
+      mainLabel: type === '装备补给' ? 'S' : (type === '协同补给' ? '协同' : 'S'),
+      subLabel: 'A',
+    };
   }
 
   async loadBh3PoolHistory() {
