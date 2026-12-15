@@ -1345,6 +1345,28 @@ export class bh3_gacha extends plugin {
     return result;
   }
 
+  /** 抽卡记录分池展示顺序：角色补给A/B → 装备补给A/B → 协同补给 → 家园补给 → 服装 → 其它 */
+  poolSortRank(name = '') {
+    const n = String(name || '');
+    if (/^角色补给A$/.test(n)) return 10;
+    if (/^角色补给B$/.test(n)) return 11;
+    if (/^装备补给A$/.test(n)) return 20;
+    if (/^装备补给B$/.test(n)) return 21;
+    if (/协同/.test(n)) return 30;
+    if (/家园/.test(n)) return 40;
+    if (/服装|时装|皮肤|服饰/.test(n)) return 50;
+    if (/角色/.test(n)) return 12;
+    if (/装备|武器/.test(n)) return 22;
+    return 90;
+  }
+  sortPools(pools = []) {
+    // 同 rank（如多个角色相关）按原出现顺序稳定排序
+    return pools
+      .map((p, i) => ({ p, i, rank: this.poolSortRank(p.name) }))
+      .sort((a, b) => a.rank - b.rank || a.i - b.i)
+      .map(x => x.p);
+  }
+
   async makeSummaryData(uid) {
     const log = this.loadGacha(uid);
     if (!log?.data || !Object.keys(log.data).length) return null;
@@ -1406,7 +1428,7 @@ export class bh3_gacha extends plugin {
     }));
     const total = pools.reduce((sum, p) => sum + p.count, 0);
     if (!pools.length) return null;
-    return { uid, total, data_time: log.data_time || '未知', pools };
+    return { uid, total, data_time: log.data_time || '未知', pools: this.sortPools(pools) };
   }
 
   async makeSummary(uid) {
