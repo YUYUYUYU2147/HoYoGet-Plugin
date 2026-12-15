@@ -5763,6 +5763,24 @@ ${r.summary || ''}`;
       logger.warn?.(`[HoYoGet][gacha_pool] 崩三官方公告获取失败：${err?.message || err}`);
     }
     if (officialCards.length) {
+      /* 解析不到「起~止」区间的卡（如批量详情被 1034 风控只剩摘要）：逐条补拉公告详情再解析一次 */
+      await Promise.all(officialCards.map(async (c) => {
+        if (c.time && c.time.includes('~')) return
+        if (!c.postId) return
+        try {
+          const post = await officialPool.requestPostFull('bh3', c.postId)
+          const text = `${post?.content || ''}\n${post?.summary || ''}\n${c.title || ''}`
+          const plain = officialPool.htmlToText(text)
+          const ranges = this.parseBh3AllTimeRanges(plain)
+          const rg = ranges[0]
+          if (rg && rg.start && rg.end) {
+            const fmt = (ts) => { const d = new Date(ts); const p = n => String(n).padStart(2, '0'); return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}` }
+            c.time = `${fmt(rg.start)} ~ ${fmt(rg.end)}`
+          }
+        } catch (err) {
+          logger.debug?.(`[HoYoGet][gacha_pool] 崩三卡池补拉公告详情失败 ${c.postId}：${err?.message || err}`)
+        }
+      }))
       officialCards.forEach((c, i) => { c.index = i + 1; c.versionTag = `#${c.index} ${c.version || '-'}`; });
       const markIcon = await this.getBh3HeaderSplashFromPools(officialCards, BH3_MARK_ICON);
       return this.renderPoolImage(e, {
@@ -5843,6 +5861,7 @@ ${r.summary || ''}`;
     }
     return {
       gameClass: 'bh3',
+      postId: r.postId || '',
       version: r.version || this.currentVersionByGame('bh3') || '-',
       title,
       type,

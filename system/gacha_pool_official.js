@@ -428,7 +428,8 @@ class OfficialGachaPool {
           }
           ret[idx] = {
             ...record,
-            contentText: this.htmlToText(content).slice(0, 3000),
+            // 崩三公告「开放时间」可能在正文较后位置，不截断（其余游戏仍限 3000 省缓存）
+            contentText: this.htmlToText(content).slice(0, game === 'bh3' ? 20000 : 3000),
             up,
             images,
             cover
