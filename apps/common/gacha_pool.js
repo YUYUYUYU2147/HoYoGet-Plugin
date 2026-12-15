@@ -5822,7 +5822,25 @@ ${r.summary || ''}`;
     const s = r.up?.s ? (Array.isArray(r.up.s) ? r.up.s.join(' / ') : r.up.s) : '';
     const a = r.up?.a ? (Array.isArray(r.up.a) ? r.up.a.join(' / ') : r.up.a) : '';
     const img = r.cover || r.images?.[0] || '';
-    const time = r.createdAt ? new Date(r.createdAt).toLocaleString('zh-CN', { hour12: false }) : '';
+    /* 开放时间：优先从公告正文解析「开始 ~ 结束」区间；解析不到再退回公告发布时间。
+       之前只显示发布时间，看起来「只有开始没有结束」。 */
+    let time = '';
+    try {
+      const ranges = this.parseBh3AllTimeRanges(`${r.contentText || ''}\n${r.summary || ''}\n${r.title || ''}`);
+      const fmt = (ts) => {
+        const d = new Date(ts);
+        if (Number.isNaN(d.getTime())) return '';
+        const p = n => String(n).padStart(2, '0');
+        return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+      };
+      const rg = ranges[0];
+      if (rg && rg.start && rg.end) time = `${fmt(rg.start)} ~ ${fmt(rg.end)}`;
+    } catch (_) {}
+    if (!time && r.createdAt) {
+      const p = n => String(n).padStart(2, '0');
+      const d = new Date(r.createdAt);
+      time = Number.isNaN(d.getTime()) ? '' : `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}（发布）`;
+    }
     return {
       gameClass: 'bh3',
       version: r.version || this.currentVersionByGame('bh3') || '-',
