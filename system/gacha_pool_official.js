@@ -218,7 +218,7 @@ const GAME_META = {
 };
 
 const CACHE_TTL = 6 * 60 * 60;
-const CACHE_VER = 'v2';
+const CACHE_VER = 'v3';
 
 class OfficialGachaPool {
   get games() {
@@ -292,31 +292,32 @@ class OfficialGachaPool {
       .trim();
   }
 
-  cleanUpName(name = '') {
-    return String(name || '')
+  cleanUpName(name = '', game = '') {
+    let out = String(name || '')
       .replace(/[「」『』【】［］\[\]]/g, '')
       .replace(/[（(].*?[）)]/g, '')
       .replace(/^(限定|常驻)?[SA]\s*级/, '')
       .replace(/^\d星/, '')
-      // 去掉「称号·名字」里的称号前缀，如「轰鸣雷鸣波·伊涅芙」→「伊涅芙」
-      .replace(/^.+·(?=[\u4e00-\u9fa5])/, '')
-      .trim();
+    // 仅原神/星铁去掉「称号·名字」的称号前缀（如「轰鸣雷鸣波·伊涅芙」→「伊涅芙」）；
+    // 崩三的「逆命魔龙·降临！」是完整女武神名，不能截成「降临」
+    if (game !== 'bh3') out = out.replace(/^.+·(?=[\u4e00-\u9fa5])/, '')
+    return out.trim();
   }
 
-  pushName(list, name = '') {
-    const clean = this.cleanUpName(name);
+  pushName(list, name = '', game = '') {
+    const clean = this.cleanUpName(name, game);
     if (clean && !list.includes(clean) && clean.length <= 20) list.push(clean);
   }
 
-  extractQuotedNames(text = '') {
+  extractQuotedNames(text = '', game = '') {
     const ret = [];
     const re = /[「『\[]([^」』\]\n]+)[」』\]]/g;
     let m;
-    while ((m = re.exec(text))) this.pushName(ret, m[1]);
+    while ((m = re.exec(text))) this.pushName(ret, m[1], game);
     return ret;
   }
 
-  extractRankNames(text = '', rank = '5', categories = []) {
+  extractRankNames(text = '', rank = '5', categories = [], game = '') {
     const ret = [];
     const rankMap = { 4: '(?:4|四)', 5: '(?:5|五)', S: 'S', A: 'A' };
     const rankPart = rankMap[rank] || rank;
@@ -325,15 +326,15 @@ class OfficialGachaPool {
     const re = new RegExp(`(?:限定)?${rankPart}(?:星|级)${cat}([\\s\\S]{0,260}?)(?:以及|的?(?:祈愿|跃迁|调频)?(?:获取)?概率|概率|将|，|。)`, 'g');
     let m;
     while ((m = re.exec(text))) {
-      const names = this.extractQuotedNames(m[1]);
+      const names = this.extractQuotedNames(m[1], game);
       if (names.length) {
-        for (const name of names) this.pushName(ret, name);
+        for (const name of names) this.pushName(ret, name, game);
       } else {
         // 无引号包裹时按顿号/逗号拆分，取合理的候选名。
         for (const c of String(m[1]).split(/[,，、]/)) {
           const clean = c.replace(/[（(].*?[）)]/g, '').trim();
           if (/^[\u4e00-\u9fa5A-Za-z0-9·・•]{2,12}$/.test(clean) && !/^(概率|获取|祈愿|跃迁|调频|限时|大幅|活动|奖励|以及|和)$/.test(clean)) {
-            this.pushName(ret, clean);
+            this.pushName(ret, clean, game);
           }
         }
       }
@@ -352,17 +353,17 @@ class OfficialGachaPool {
     const a = [];
     const parseSource = (source) => {
       if (game === 'gs') {
-        for (const v of this.extractRankNames(source, '5', ['角色', '武器'])) this.pushName(s, v);
-        for (const v of this.extractRankNames(source, '4', ['角色', '武器'])) this.pushName(a, v);
+        for (const v of this.extractRankNames(source, '5', ['角色', '武器'], game)) this.pushName(s, v, game);
+        for (const v of this.extractRankNames(source, '4', ['角色', '武器'], game)) this.pushName(a, v, game);
       } else if (game === 'sr') {
-        for (const v of this.extractRankNames(source, '5', ['角色', '光锥'])) this.pushName(s, v);
-        for (const v of this.extractRankNames(source, '4', ['角色', '光锥'])) this.pushName(a, v);
+        for (const v of this.extractRankNames(source, '5', ['角色', '光锥'], game)) this.pushName(s, v, game);
+        for (const v of this.extractRankNames(source, '4', ['角色', '光锥'], game)) this.pushName(a, v, game);
       } else if (game === 'zzz') {
-        for (const v of this.extractRankNames(source, 'S', ['代理人', '音擎'])) this.pushName(s, v);
-        for (const v of this.extractRankNames(source, 'A', ['代理人', '音擎'])) this.pushName(a, v);
+        for (const v of this.extractRankNames(source, 'S', ['代理人', '音擎'], game)) this.pushName(s, v, game);
+        for (const v of this.extractRankNames(source, 'A', ['代理人', '音擎'], game)) this.pushName(a, v, game);
       } else if (game === 'bh3') {
-        for (const v of this.extractRankNames(source, 'S', ['角色', '女武神', '人偶', '协同者', '武器', '圣痕'])) this.pushName(s, v);
-        for (const v of this.extractRankNames(source, 'A', ['角色', '女武神', '人偶', '协同者', '武器', '圣痕'])) this.pushName(a, v);
+        for (const v of this.extractRankNames(source, 'S', ['角色', '女武神', '人偶', '协同者', '武器', '圣痕'], game)) this.pushName(s, v, game);
+        for (const v of this.extractRankNames(source, 'A', ['角色', '女武神', '人偶', '协同者', '武器', '圣痕'], game)) this.pushName(a, v, game);
       }
     };
     parseSource(activeText);
@@ -372,12 +373,12 @@ class OfficialGachaPool {
     // 上面的正则若漏掉 4 星，直接抓“4星角色/4星武器”所在行内的全部引号名兜底。
     if ((game === 'gs' || game === 'sr') && !a.length) {
       const line = String(plain).match(/(?:4|四)星(?:角色|武器)[^\n]{0,120}/)?.[0] || '';
-      for (const n of this.extractQuotedNames(line)) this.pushName(a, n);
+      for (const n of this.extractQuotedNames(line, game)) this.pushName(a, n, game);
     }
     // 崩三补给公告的写法较散，至少把“角色补给/装备补给”里显眼的限定名抓出来。
     if (game === 'bh3' && !s.length) {
       const m = plain.match(/(?:角色补给|扩充补给|装备补给|精准补给)[\s\S]{0,80}?[「『]([^」』]+)[」』]/);
-      if (m) this.pushName(s, m[1]);
+      if (m) this.pushName(s, m[1], game);
     }
     return { s: s.slice(0, 6), a: a.slice(0, 8) };
   }

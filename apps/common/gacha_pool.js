@@ -259,6 +259,15 @@ export class HoYoGetGachaPool extends plugin {
   }
 
   async accept(e) {
+    // 其它插件的消息前缀归一化可能把已归一化的「!崩三卡池」再拼一次游戏名，
+    // 变成「#崩三崩三卡池」，导致 bh3NameHistory 把「崩三」当角色名。
+    // 这里先收敛重复的游戏名前缀：`#崩三崩三xxx` → `#崩三xxx`。
+    if (e && typeof e.msg === 'string') {
+      e.msg = e.msg.replace(
+        /^([#*!%]?)(崩坏三|崩坏3|崩三|BH3)\s*(?=(?:崩坏三|崩坏3|崩三|BH3)\s*(?:卡池|补给|当前|本期|当期|v?\d+\.\d+|历史|全部|统计|记录))/i,
+        '$1'
+      ).replace(/^([#*!%]?)(原神)\s*(?=原神\s*(?:卡池|补给|当前|本期|当期|v?\d+\.\d+))/i, '$1')
+    }
     const msg = String(e?.msg || '')
       .replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g, '')
       .replace(/[＃井]/g, '#')
