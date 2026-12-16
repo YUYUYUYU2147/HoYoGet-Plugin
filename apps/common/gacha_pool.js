@@ -3430,6 +3430,28 @@ export class HoYoGetGachaPool extends plugin {
   }
 
   // 崩三一个版本里多个补给轮替、时间各不相同：返回正文里找到的全部时间区间（而非合并成一条）
+  /** 解析「只有开始没有结束」的开启时间（9月4日12:00 / 9.1版本更新后 / 2026年9月4日 12:00 开启） */
+  parseBh3OpenStart(text = '') {
+    if (!text) return null
+    const str = String(text)
+    const toTs = (s) => {
+      let x = String(s).trim()
+      if (/^\d{1,2}月/.test(x)) x = `${new Date().getFullYear()}年${x}`
+      x = x
+        .replace(/(\d{1,2})\s*[:：时]\s*(\d{1,2})?\s*分?/g, (m, h, mi) => `${h}:${String(mi || 0).padStart(2, '0')}`)
+        .replace(/年/g, '/').replace(/月/g, '/').replace(/日/g, ' ').replace(/[.\-]/g, '/').replace(/\s+/g, ' ').trim()
+      const d = new Date(x)
+      return Number.isNaN(d.getTime()) ? null : d.getTime()
+    }
+    // 1) 「9.1版本更新后」→ 用版本更新时间
+    const rel = str.match(/(\d+\.\d+)\s*版本更新后/)
+    if (rel) { const vs = bh3VersionStart(rel[1]); if (vs) return vs }
+    // 2) 明确日期时间（年/月/日 或 X月X日）
+    const m = str.match(/(\d{4}[年\/]\d{1,2}[月\/]\d{1,2}日?\s*\d{1,2}[:：时]\d{0,2}|\d{1,2}月\d{1,2}日\s*\d{1,2}[:：时]\d{0,2})/)
+    if (m) return toTs(m[1])
+    return null
+  }
+
   parseBh3AllTimeRanges(text = '') {
     if (!text) return [];
     const toTs = (s) => {
@@ -5790,6 +5812,7 @@ ${r.summary || ''}`;
           logger.debug?.(`[HoYoGet][gacha_pool] 崩三卡池补拉公告详情失败 ${c.postId}：${err?.message || err}`)
         }
       }))
+      await this.resolveBh3Versions(officialCards)
       officialCards.forEach((c, i) => { c.index = i + 1; c.versionTag = `#${c.index} ${c.version || '-'}`; });
       const markIcon = await this.getBh3HeaderSplashFromPools(officialCards, BH3_MARK_ICON);
       return this.renderPoolImage(e, {
@@ -5807,6 +5830,7 @@ ${r.summary || ''}`;
     const local = await this.loadBh3CurrentPools();
     if (local.length) {
       this.setCurrentVersion('bh3', local[0]?.version);
+      await this.resolveBh3Versions(local);
       local.forEach((c, i) => { c.index = i + 1; c.versionTag = `#${c.index} ${c.version || '-'}`; });
       await this.attachBh3OfficialCovers(local);
       const markIcon = await this.getBh3HeaderSplashFromPools(local, BH3_MARK_ICON);
@@ -5824,6 +5848,7 @@ ${r.summary || ''}`;
     const { records } = await officialPool.fetch('bh3');
     if (!records?.length) return e.reply('崩坏3当前卡池数据暂不可用。');
     const cards = records.map(r => this.officialCard(r, '崩坏3'));
+    await this.resolveBh3Versions(cards);
     return this.renderPoolImage(e, {
       game: '崩坏3',
       title: '崩坏3当前卡池',
@@ -5873,6 +5898,11 @@ ${r.summary || ''}`;
       };
       const rg = ranges[0];
       if (rg && rg.start && rg.end) time = `${fmt(rg.start)} ~ ${fmt(rg.end)}`;
+      // 只解析到开启时间（没写结束，如「9月4日12:00开启」）时，也要显示开始，结束标注待定
+      if (!time) {
+        const st = this.parseBh3OpenStart(`${r.contentText || ''}\n${r.summary || ''}\n${r.title || ''}`);
+        if (st) time = `${fmt(st)} ~ 结束待定`;
+      }
     } catch (_) {}
     if (!time && r.createdAt) {
       const p = n => String(n).padStart(2, '0');
@@ -5918,13 +5948,29 @@ ${r.summary || ''}`;
     }
     const rangeOf = a => (a && a.start && a.end) ? `${fmt(a.start)} ~ ${fmt(a.end)}` : ''
     const isSup = a => /补给/.test(a.title || '') && !/【公告】|封禁|外挂|版本更新|维护|作战凭证|七日登录|充值/.test(a.title || '')
-    // 已存在卡：按标题匹配补 time（若官方卡只有发布时间或没有区间）
+    // 当前卡池只保留当前生效的补给（ann-api 判活优先；ann 里没有的按米游社时间区间判活，判断不了再保留）
+    const now = Date.now()
+    // 1) 米游社卡里：和 ann 活跃补给匹配上的（全部保留并用 ann 精确时间覆盖）
+    //    米游社卡自己时间区间含现在的也保留（ann 缺这条时）
+    //    其余（已结束/未来/没有时间的旧公告）从「当前卡池」剔除
+    const kept = []
     for (const c of cards) {
-      if (c.time && c.time.includes('~')) continue
       const nt = norm(c.title)
       const hit = anns.find(a => isSup(a) && (norm(a.title) === nt || norm(a.title).includes(nt) || nt.includes(norm(a.title))))
-      if (hit && rangeOf(hit)) c.time = rangeOf(hit)
+      if (hit) {
+        if (isActiveAnn(hit) && rangeOf(hit)) { c.time = rangeOf(hit); kept.push(c) }
+        continue // ann 有这条但不活跃 → 旧补给，剔除
+      }
+      // ann 没收录：按米游社时间（起~止）判活；判断不了（只有发布）则保留，避免漏掉
+      const t = String(c.time || '')
+      if (t.includes('~')) {
+        const [a, b] = t.split('~').map(x => new Date(x.trim().replace(/-/g, '/')).getTime())
+        if (Number.isFinite(a) && Number.isFinite(b) && now >= a && now <= b) kept.push(c)
+        continue
+      }
+      if (!t || /（发布）/.test(t) || /结束待定/.test(t)) kept.push(c)
     }
+    cards = kept
     // 游戏内公告里还有、但米游社没列出的在开补给：新增卡（正文解析 UP）
     const existing = new Set(cards.map(c => norm(c.title)))
     const missingActive = anns.filter(a => isSup(a) && isActiveAnn(a) && !existing.has(norm(a.title)))
@@ -6041,6 +6087,37 @@ ${r.summary || ''}`;
     const ranges = this.parseBh3AllTimeRanges(r?.contentText || r?.summary || '');
     if (ranges.length) return ranges[0].start;
     return Number(r?.createdAt) || 0;
+  }
+
+  /** 从卡片开放时间补全卡片的版本号（官方公告的 version 常为空→左列显示 v-）。
+      先取历史库按时间归属的版本；再退到当前已开始的最新版本；最后 CURRENT_VERSION。 */
+  async resolveBh3Versions(cards = []) {
+    if (!Array.isArray(cards) || !cards.length) return cards
+    const history = await this.loadBh3PoolHistory().catch(() => null)
+    const toTs = (s) => {
+      const t = new Date(String(s || '').replace(/\//g, '-').replace(/-/g, '/')).getTime()
+      return Number.isNaN(t) ? 0 : t
+    }
+    let latestStarted = ''
+    for (const vp of history?.pools || []) {
+      const s0 = toTs(vp.start)
+      if (s0 && s0 <= Date.now()) {
+        const v = String(vp.version || '')
+        if (v && (!latestStarted || Number(v) > Number(latestStarted))) latestStarted = v
+      }
+    }
+    const fallback = this.currentVersionByGame('bh3') || latestStarted || ''
+    for (const c of cards) {
+      const explicit = String(c.version || '').replace(/^v/i, '').trim()
+      if (explicit && explicit !== '-') { c.version = explicit; continue }
+      let resolved = ''
+      if (history) {
+        const st = toTs(String(c.time || '').split('~')[0].trim())
+        if (st) { const vp = this.bh3VersionForTs(history, st); resolved = String(vp?.version || '') }
+      }
+      c.version = resolved || fallback || '-'
+    }
+    return cards
   }
 
   // 按时间戳找到所属版本：落在窗口内优先，否则取「之前最近」的版本

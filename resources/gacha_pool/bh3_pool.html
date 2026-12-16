@@ -65,7 +65,7 @@
           {{/if}}
 
           <div class="bh3-meta">
-            {{if card.time}}<span class="m-item"><i>时间</i>{{card.time}}</span>{{/if}}
+            <span class="m-item"><i>时间</i>{{card.time || "暂未公布"}}</span>
             {{if card.openLevel}}<span class="m-item"><i>开放等级</i>{{card.openLevel}}</span>{{/if}}
           </div>
         </section>
