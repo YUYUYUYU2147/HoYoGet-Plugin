@@ -3,6 +3,7 @@ import fs from 'fs';
 import YAML from 'yaml';
 import { bh3_gacha } from '../bh3/bh3_gacha.js';
 import officialPool from '../../system/gacha_pool_official.js';
+import { fetchBh3AnnList, fetchBh3AnnContent, htmlToText as bh3AnnHtmlToText, isActiveAnn } from '../../system/bh3_ann_api.js';
 import { runCronTask } from '../../system/task_history.js';
 
 const ZZZ_HISTORY_URL = 'https://raw.githubusercontent.com/iaoongin/GachaClock/main/spider/data/zzz/history.json';
@@ -5762,6 +5763,14 @@ ${r.summary || ''}`;
     } catch (err) {
       logger.warn?.(`[HoYoGet][gacha_pool] 崩三官方公告获取失败：${err?.message || err}`);
     }
+    /* 用游戏内公告接口（ann-api，无需客户端）补全/补充当前补给：
+       官方字段带 start_time~end_time，可修掉「只有开始没有结束」，并补上米游社没列的补给。 */
+    if (officialCards.length) {
+      try { await this.applyBh3InGameAnn(officialCards) } catch (_) {}
+    } else {
+      // 米游社公告不可用（如 1034 风控）时，直接用游戏内公告接口出当前补给
+      try { officialCards = await this.applyBh3InGameAnn([]) } catch (_) {}
+    }
     if (officialCards.length) {
       /* 解析不到「起~止」区间的卡（如批量详情被 1034 风控只剩摘要）：逐条补拉公告详情再解析一次 */
       await Promise.all(officialCards.map(async (c) => {
@@ -5840,10 +5849,21 @@ ${r.summary || ''}`;
     const s = r.up?.s ? (Array.isArray(r.up.s) ? r.up.s.join(' / ') : r.up.s) : '';
     const a = r.up?.a ? (Array.isArray(r.up.a) ? r.up.a.join(' / ') : r.up.a) : '';
     const img = r.cover || r.images?.[0] || '';
-    /* 开放时间：优先从公告正文解析「开始 ~ 结束」区间；解析不到再退回公告发布时间。
-       之前只显示发布时间，看起来「只有开始没有结束」。 */
+    /* 开放时间：优先用游戏内公告接口给的 start_time ~ end_time（精确、不依赖正文解析）；
+       其次从公告正文解析「开始 ~ 结束」区间；都拿不到才退回公告发布时间。 */
+    const fmtTime = (v) => {
+      const d = new Date(v);
+      if (Number.isNaN(d.getTime())) return '';
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
     let time = '';
+    if (r.startTime && r.endTime) {
+      const st = fmtTime(r.startTime), en = fmtTime(r.endTime);
+      if (st && en) time = `${st} ~ ${en}`;
+    }
     try {
+      if (time) throw 0;
       const ranges = this.parseBh3AllTimeRanges(`${r.contentText || ''}\n${r.summary || ''}\n${r.title || ''}`);
       const fmt = (ts) => {
         const d = new Date(ts);
@@ -5874,6 +5894,64 @@ ${r.summary || ''}`;
       mainLabel: type === '装备补给' ? 'S' : (type === '协同补给' ? '协同' : 'S'),
       subLabel: 'A',
     };
+  }
+
+  /**
+   * 用游戏内公告接口（ann-api，参考 Moonward/Starward 启动器）补全崩3当前补给的开放时间，
+   * 并补充米游社没列出的在开补给。无需游戏客户端，直接 SSR 可读。
+   * @param {Array} cards  已由 bh3OfficialToCard 出的卡（就地补 time / 追加缺失卡）
+   * @returns {Promise<Array>} 补全后的 cards
+   */
+  async applyBh3InGameAnn(cards = []) {
+    let anns = []
+    try { anns = await fetchBh3AnnList() } catch (err) {
+      logger.warn?.(`[HoYoGet][gacha_pool] 崩三游戏内公告 getAnnList 获取失败：${err?.message || err}`)
+      return cards
+    }
+    if (!Array.isArray(anns) || !anns.length) return cards
+    const norm = t => String(t || '').replace(/【[^】]*】/g, '').replace(/[\s「」『』丨|·:：!！?？,，。.]/g, '')
+    const fmt = (v) => {
+      const d = new Date(v)
+      if (Number.isNaN(d.getTime())) return ''
+      const p = n => String(n).padStart(2, '0')
+      return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+    }
+    const rangeOf = a => (a && a.start && a.end) ? `${fmt(a.start)} ~ ${fmt(a.end)}` : ''
+    const isSup = a => /补给/.test(a.title || '') && !/【公告】|封禁|外挂|版本更新|维护|作战凭证|七日登录|充值/.test(a.title || '')
+    // 已存在卡：按标题匹配补 time（若官方卡只有发布时间或没有区间）
+    for (const c of cards) {
+      if (c.time && c.time.includes('~')) continue
+      const nt = norm(c.title)
+      const hit = anns.find(a => isSup(a) && (norm(a.title) === nt || norm(a.title).includes(nt) || nt.includes(norm(a.title))))
+      if (hit && rangeOf(hit)) c.time = rangeOf(hit)
+    }
+    // 游戏内公告里还有、但米游社没列出的在开补给：新增卡（正文解析 UP）
+    const existing = new Set(cards.map(c => norm(c.title)))
+    const missingActive = anns.filter(a => isSup(a) && isActiveAnn(a) && !existing.has(norm(a.title)))
+    if (missingActive.length) {
+      let contentMap = new Map()
+      try { contentMap = await fetchBh3AnnContent() } catch (err) {
+        logger.warn?.(`[HoYoGet][gacha_pool] 崩三游戏内公告正文获取失败：${err?.message || err}`)
+      }
+      for (const a of missingActive) {
+        try {
+          const text = bh3AnnHtmlToText(contentMap.get(a.annId) || '') || `${a.title} ${a.subtitle || ''}`
+          const up = officialPool.parseUpInfo('bh3', text) || {}
+          const card = this.bh3OfficialToCard({
+            title: `【补给】${a.title}`,
+            startTime: a.start,
+            endTime: a.end,
+            cover: a.banner,
+            contentText: text,
+            up,
+          })
+          if (card) cards.push(card)
+        } catch (err) {
+          logger.debug?.(`[HoYoGet][gacha_pool] 崩三游戏内公告转卡失败 ${a.annId}：${err?.message || err}`)
+        }
+      }
+    }
+    return cards
   }
 
   async loadBh3PoolHistory() {
