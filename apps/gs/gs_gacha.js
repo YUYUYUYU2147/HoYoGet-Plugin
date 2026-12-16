@@ -269,8 +269,120 @@ async function renderImage(e, data) {
   await fillSrUserInfo(view, { uid: String(data.uid), qq: String(e.user_id || ''), cookies: [] }, 'gs', e)
   /* 视图层已把每池五星截到最近 60 个，出图高度可控，这里不再分页。
      （此前按逐抽数 >600 走多页，长图仍会被 QQ 拼成一条极窄长图） */
-  const buf = await render("sr_gacha/summary", view, { e })
+  const gsView = buildGsSummaryView(view)
+  const buf = await render("sr_gacha/summary-gs", gsView, { e })
   return sendRenderResult(e, buf)
+}
+
+const GS_POOL_SHORT = {
+  GsGachaType_AvatarUp: '角色池',
+  GsGachaType_AvatarUp2: '角色池2',
+  GsGachaType_WeaponUp: '武器池',
+  GsGachaType_Collection: '集录池',
+  GsGachaType_Permanent: '常驻池',
+}
+
+/** 把通用 summary 视图整理成原神抽卡记录专用布局（截图风）：hero 指标 + 左角色/右其余池。 */
+export function buildGsSummaryView(view = {}) {
+  const pools = Array.isArray(view.pools) ? view.pools : []
+  const find = key => pools.find(p => p.key === key)
+  const charPool = find('GsGachaType_AvatarUp')
+  const weaponPool = find('GsGachaType_WeaponUp')
+  const fmtNum = (n, d = 1) => Number.isFinite(Number(n)) ? (Number(n) % 1 ? Number(n).toFixed(d) : String(Number(n))) : '--'
+
+  const buildCells = (pool) => {
+    const isUp = pool.key !== 'GsGachaType_Permanent' && pool.key !== 'GsGachaType_Permanent'
+    const hasUp = pool.upRate && pool.upRate !== '--'
+    const fourNum = Number(pool.fourNum) || 0
+    const allNum = Number(pool.allNum) || 0
+    const fourAvg = fourNum ? Math.round(allNum / fourNum) : '--'
+    if (pool.key === 'GsGachaType_Permanent') {
+      return [
+        { num: pool.pity || 0, unit: '抽', label: '未出五星', tone: 'gold' },
+        { num: pool.fiveNum || 0, unit: '个', label: '五星数', tone: 'gold' },
+        { num: pool.fiveAvg || '--', unit: '抽', label: '五星平均', tone: 'gold' },
+        { num: pool.maxPity || '--', unit: '抽', label: '最非', tone: 'red' },
+        { num: pool.fourPity || 0, unit: '抽', label: '未出四星', tone: 'purple' },
+        { num: fourNum || '--', unit: '个', label: '四星数', tone: 'purple' },
+        { num: fourAvg, unit: '抽', label: '四星平均', tone: 'purple' },
+        { num: pool.minPity || '--', unit: '抽', label: '最欧', tone: 'gold' },
+      ]
+    }
+    return [
+      { num: pool.pity || 0, unit: '抽', label: '未出五星', tone: 'gold' },
+      { num: pool.fiveAvg || '--', unit: '抽', label: '五星平均', tone: 'gold' },
+      { num: hasUp ? String(pool.upRate).replace('%', '') : '--', unit: hasUp ? '%' : '', label: '小保底不歪', tone: 'red' },
+      { num: pool.maxPity || '--', unit: '抽', label: '最非', tone: 'red' },
+      { num: pool.fourPity || 0, unit: '抽', label: '未出四星', tone: 'purple' },
+      { num: pool.upAvgText || '--', unit: '抽', label: 'UP平均', tone: 'purple' },
+      { num: pool.upYsText || '--', unit: '', label: 'UP花费原石', tone: 'purple' },
+      { num: pool.minPity || '--', unit: '抽', label: '最欧', tone: 'gold' },
+    ]
+  }
+
+  const tierOf = (item, pool) => {
+    const maxBar = Number(pool?.pityGuarantee) || 90
+    const n = Number(item?.num) || 0
+    if (n <= 10) return 'gold'
+    if (n < maxBar * 0.5) return 'good'
+    if (n < maxBar * 0.83) return 'normal'
+    return 'bad'
+  }
+
+  const outPools = pools.filter(p => Number(p.allNum) > 0).map(pool => {
+    const yearGroups = (pool.yearGroups || []).map(g => ({
+      year: g.year,
+      list: (g.list || []).map(it => ({ ...it, tier: tierOf(it, pool) })),
+    }))
+    return {
+      ...pool,
+      shortName: GS_POOL_SHORT[pool.key] || pool.name,
+      statCells: buildCells(pool),
+      yearGroups,
+    }
+  })
+
+  // ---- hero 指标 ----
+  const totalPulls = outPools.reduce((n, p) => n + (Number(p.allNum) || 0), 0)
+  const charFiveLog = Array.isArray(charPool?.fiveLog) ? charPool.fiveLog : []
+  // 最长未抽卡（天）：角色池相邻五星的日期最大间隔
+  const toDay = s => { const t = Date.parse(String(s || '').replace(/-/g, '/')); return Number.isFinite(t) ? Math.round(t / 86400000) : NaN }
+  let maxGapDays = 0
+  for (let i = 1; i < charFiveLog.length; i++) {
+    const a = toDay(charFiveLog[i - 1].fullDate), b = toDay(charFiveLog[i].fullDate)
+    if (Number.isFinite(a) && Number.isFinite(b)) maxGapDays = Math.max(maxGapDays, Math.abs(a - b))
+  }
+  // 首发/复刻出金比（角色池）：同名首次出现=首发，之后=复刻
+  const seen = new Set()
+  let firstCnt = 0, rerunCnt = 0
+  for (let i = charFiveLog.length - 1; i >= 0; i--) {
+    const nm = String(charFiveLog[i]?.name || '')
+    if (!nm) continue
+    if (seen.has(nm)) rerunCnt++; else { seen.add(nm); firstCnt++ }
+  }
+  const totalSeen = firstCnt + rerunCnt
+  const firstPct = totalSeen ? Math.round(firstCnt * 100 / totalSeen) : 0
+  const rerunPct = totalSeen ? 100 - firstPct : 0
+  const maxUp = Math.max(Number(charPool?.maxUpStreak) || 0, Number(weaponPool?.maxUpStreak) || 0)
+  const maxMiss = Math.max(Number(charPool?.maxMissStreak) || 0, Number(weaponPool?.maxMissStreak) || 0)
+  const heroStats = [
+    { num: charPool?.upRate ? String(charPool.upRate).replace('%', '') : '--', unit: charPool?.upRate && charPool.upRate !== '--' ? '%' : '', label: '小保底不歪（角色）' },
+    { num: totalPulls, unit: '', label: '总抽数' },
+    { num: charPool?.upAvgText || '--', unit: charPool?.upAvgText && charPool.upAvgText !== '--' ? '抽' : '', label: 'UP角色平均 / 抽', gold: true },
+    { num: weaponPool?.upAvgText || '--', unit: weaponPool?.upAvgText && weaponPool.upAvgText !== '--' ? '抽' : '', label: '限定装备平均 / 抽', gold: true },
+    { num: maxUp || 0, unit: '', label: '最多连UP【小保底】' },
+    { num: maxMiss || 0, unit: '', label: '最多连歪【小保底】' },
+    { num: maxGapDays ? maxGapDays : '--', unit: maxGapDays ? '天' : '', label: '最长未抽卡 / 天' },
+    { num: totalSeen ? `${firstPct}:${rerunPct}` : '--', unit: '', label: '首发/复刻出金比' },
+  ]
+  const luckPct = view?.luck?.luckPercent
+  const luckTitle = view?.luck?.luckRating || ''
+  const ratingMap = { '极欧': '欧气爆棚', '很欧': '很欧', '偏欧': '略偏欧', '普通': '平稳保底', '偏非': '非酋预警' }
+  const title = ratingMap[luckTitle] || luckTitle || '平稳保底'
+  const heroSub = `角色池 · 平均UP ${charPool?.upAvgText || '--'} 抽 · 超过 ${luckPct ?? '--'}% 玩家`
+  const leftPools = outPools.slice(0, 1)
+  const rightPools = outPools.slice(1)
+  return { ...view, pools: outPools, leftPools, rightPools, heroStats, heroSub, heroTitle: title }
 }
 export class gs_gacha extends plugin {
   constructor() {
