@@ -412,7 +412,7 @@ async function buildAbyss(mode, opts = {}) {
       label: Number(c.Half) === 1 ? '上半' : '下半',
       level: c.Level,
       waves: (c.Waves || []).map(w => ({
-        name: w.Wave || '',
+        name: plainText(w.Wave) || '',
         monsters: (w.Monsters || []).map(m => giMonster(detail, m)),
       })),
     };
@@ -992,7 +992,7 @@ export async function getAbyssBossesByFloor(opts = {}) {
           label: Number(c.Half) === 1 ? '上半' : '下半',
           level: c.Level,
           waves: (c.Waves || []).map(w => ({
-            name: w.Wave || '',
+            name: plainText(w.Wave) || '',
             monsters: (w.Monsters || []).map(m => {
               const mon = giMonster(detail, m);
               if (!mon) return null;
