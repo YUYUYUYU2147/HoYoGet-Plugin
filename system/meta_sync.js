@@ -20,7 +20,8 @@ const execFileAsync = promisify(execFile)
 const PLUGIN_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const RES_ROOT = path.join(PLUGIN_ROOT, 'resources')
 
-const MIAO_REPO = 'https://github.com/yoimiya-kokomi/miao-plugin.git'
+// 自有 fork（原上游 yoimiya-kokomi/miao-plugin 已换为此镜像，资源与别名从这里同步）
+const MIAO_REPO = 'https://github.com/YUYUYUYU2147/miao-plugin.git'
 const MIAO_BRANCH = 'master'
 const CACHE_DIR = path.join(PLUGIN_ROOT, 'temp', 'miao-meta-repo')
 const SPARSE_DIRS = ['resources/meta-gs', 'resources/meta-sr']
@@ -57,6 +58,21 @@ function writeSha(game, sha) {
   } catch { /* 写不进去不影响图片已生效 */ }
 }
 
+/* GitHub 直连偶发 `Failure when receiving data from the peer`（连接被中断），
+   用 HTTP/1.1 规避 HTTP/2 中断，并失败重试几次。fetch 用独立参数（不用 git() 的 timeout 写死） */
+async function gitFetchRetry(args, attempts = 4) {
+  let lastErr
+  for (let i = 1; i <= attempts; i++) {
+    try {
+      return await git(['-c', 'http.version=HTTP/1.1', ...args])
+    } catch (err) {
+      lastErr = err
+      if (i < attempts) await new Promise(r => setTimeout(r, 2500 * i))
+    }
+  }
+  throw lastErr
+}
+
 /* 只检出 meta 资源目录的浅克隆；已有缓存时 fetch 并快进到最新 master */
 async function ensureCache() {
   if (fs.existsSync(path.join(CACHE_DIR, '.git'))) {
@@ -66,7 +82,7 @@ async function ensureCache() {
     } catch { /* 缓存损坏 */ }
     if (usable) {
       /* 拉取失败（断网/超时）时保留现有缓存，下次再试，不要删掉重下几百 MB */
-      await git(['-C', CACHE_DIR, 'fetch', '--depth', '1', 'origin', MIAO_BRANCH])
+      await gitFetchRetry(['-C', CACHE_DIR, 'fetch', '--depth', '1', 'origin', MIAO_BRANCH])
       await git(['-C', CACHE_DIR, 'reset', '--hard', 'FETCH_HEAD'])
       return
     }
