@@ -27,6 +27,15 @@ const CACHE_DIR = path.join(PLUGIN_ROOT, 'temp', 'miao-meta-repo')
 const SPARSE_DIRS = ['resources/meta-gs', 'resources/meta-sr']
 const GIT_TIMEOUT = 30 * 60 * 1000
 
+// 绝区零文字映射表（PartnerId2Data / WeaponId2Data / SuitData 等）来自 ZZZ-Plugin 的 resources/map，
+// 随 ZZZ-Plugin 更新同步到 resources/zzz/map。
+const ZZZ_REPO = 'https://github.com/YUYUYUYU2147/ZZZ-Plugin.git'
+const ZZZ_BRANCH = 'main'
+const ZZZ_CACHE_DIR = path.join(PLUGIN_ROOT, 'temp', 'zzz-plugin-repo')
+const ZZZ_SPARSE_DIRS = ['resources/map']
+const ZZZ_TARGET_DIR = path.join(RES_ROOT, 'zzz', 'map')
+const ZZZ_SHA_FILE = path.join(ZZZ_TARGET_DIR, '.sha')
+
 /** 与 miao 的资源目录命名一致：meta-gs / meta-sr */
 const branchOf = game => `meta-${game === 'sr' ? 'sr' : 'gs'}`
 const targetOf = game => path.join(RES_ROOT, branchOf(game))
@@ -109,6 +118,54 @@ async function ensureCache() {
 
 async function cacheHead() {
   return (await git(['-C', CACHE_DIR, 'rev-parse', 'HEAD'])).trim()
+}
+
+async function ensureZzzCache() {
+  if (fs.existsSync(path.join(ZZZ_CACHE_DIR, '.git'))) {
+    let usable = false
+    try { usable = (await git(['-C', ZZZ_CACHE_DIR, 'rev-parse', '--is-inside-work-tree'])).trim() === 'true' } catch {}
+    if (usable) {
+      await gitFetchRetry(['-C', ZZZ_CACHE_DIR, 'fetch', '--depth', '1', 'origin', ZZZ_BRANCH])
+      await git(['-C', ZZZ_CACHE_DIR, 'reset', '--hard', 'FETCH_HEAD'])
+      return
+    }
+    try { fs.rmSync(ZZZ_CACHE_DIR, { recursive: true, force: true }) } catch {}
+  }
+  fs.mkdirSync(path.dirname(ZZZ_CACHE_DIR), { recursive: true })
+  try {
+    await git(['-c', 'http.version=HTTP/1.1', 'clone', '--filter=blob:none', '--no-checkout', '--depth', '1', '--branch', ZZZ_BRANCH, ZZZ_REPO, ZZZ_CACHE_DIR])
+    await git(['-C', ZZZ_CACHE_DIR, 'sparse-checkout', 'init', '--cone'])
+    await git(['-C', ZZZ_CACHE_DIR, 'sparse-checkout', 'set', ...ZZZ_SPARSE_DIRS])
+    await git(['-C', ZZZ_CACHE_DIR, 'checkout', '-f', ZZZ_BRANCH])
+  } catch (err) {
+    try { fs.rmSync(ZZZ_CACHE_DIR, { recursive: true, force: true }) } catch {}
+    await git(['clone', '--depth', '1', '--branch', ZZZ_BRANCH, ZZZ_REPO, ZZZ_CACHE_DIR])
+  }
+}
+
+function readZzzSha() {
+  try { const s = fs.readFileSync(ZZZ_SHA_FILE, 'utf8').trim(); return /^[0-9a-f]{40}$/i.test(s) ? s : '' } catch { return '' }
+}
+function writeZzzSha(sha) {
+  try { fs.mkdirSync(ZZZ_TARGET_DIR, { recursive: true }); fs.writeFileSync(ZZZ_SHA_FILE, sha || '', 'utf8') } catch {}
+}
+
+/** 同步 ZZZ-Plugin 的 resources/map → resources/zzz/map */
+export async function syncZzzMap(opts = {}) {
+  const log = typeof opts.log === 'function' ? opts.log : () => {}
+  try {
+    await ensureZzzCache()
+    const latest = (await git(['-C', ZZZ_CACHE_DIR, 'rev-parse', 'HEAD'])).trim()
+    const srcDir = path.join(ZZZ_CACHE_DIR, 'resources', 'map')
+    if (!fs.existsSync(srcDir)) throw new Error('ZZZ-Plugin 仓库缺少 resources/map')
+    const files = copyTree(srcDir, ZZZ_TARGET_DIR)
+    writeZzzSha(latest)
+    const skipped = files === 0 && readZzzSha() === latest
+    if (!skipped) log(`zzz-map 同步 ${files} 个文件（${latest.slice(0, 8)}）`)
+    return { game: 'zzz-map', updated: files > 0 ? 1 : 0, files, latest, skipped }
+  } catch (err) {
+    return { game: 'zzz-map', error: String(err?.message || err) }
+  }
 }
 
 /**
@@ -334,5 +391,6 @@ export async function syncAllMeta(opts = {}) {
       out.push({ game, error: String(err?.message || err) })
     }
   }
+  out.push(await syncZzzMap(opts))
   return out
 }
