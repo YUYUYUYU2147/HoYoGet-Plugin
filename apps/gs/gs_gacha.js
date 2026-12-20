@@ -142,6 +142,7 @@ function parseLink(e) {
 }
 
 ﻿
+const isVisitTooFrequently = message => /visit too frequently|too frequently|frequent|请求过于频繁|访问过于频繁/i.test(String(message || ""))
 async function fetchPage(ctx, type, endId, page) {
   const base = /^cn/.test(ctx.region) ? HOST_CN : HOST_OS
   const endpoint = ctx.beyond ? "getBeyondGachaLog" : "getGachaLog"
@@ -166,6 +167,8 @@ async function fetchPage(ctx, type, endId, page) {
   const { data } = await requestJson(`${base}/${endpoint}?${params}`)
   if (Number(data?.retcode) !== 0) {
     const message = String(data?.message || "")
+    // 限流优先按 message 判断：retcode 可能和登录失效重叠，不能先判 authkey
+    if (isVisitTooFrequently(message)) throw new Error(message)
     if ([-100, -101, -111].includes(Number(data?.retcode)) || /timeout|expire|login/i.test(message)) {
       throw new Error("authkey 已过期或无效，请重新执行【#更新抽卡记录】或重新复制抽卡链接")
     }
@@ -180,7 +183,21 @@ async function fetchPool(ctx, pool) {
   let endId = "0"
   let page = 1
   while (page <= 80) {
-    const data = await fetchPage(ctx, pool.type, endId, page)
+    let data
+    for (let attempt = 0; ; attempt++) {
+      try {
+        data = await fetchPage(ctx, pool.type, endId, page)
+        break
+      } catch (error) {
+        // 官方抽卡接口会返回「visit too frequently」；常驻祈愿排在最后，
+        // 前面几个池翻页多了就容易被限流。这里退避重试同一页，别直接判失败。
+        if (isVisitTooFrequently(error?.message) && attempt < 2) {
+          await sleep(2000 * (attempt + 1))
+          continue
+        }
+        throw error
+      }
+    }
     const list = Array.isArray(data?.list) ? data.list : []
     if (!list.length) break
     let added = 0
@@ -195,7 +212,8 @@ async function fetchPool(ctx, pool) {
     if (!added || next === endId) break
     endId = next
     page += 1
-    await sleep(250)
+    // 与星铁一致：翻页 500ms、卡池间 1s，避免触发官方限流
+    await sleep(500)
   }
   return rows.reverse()
 }
@@ -907,7 +925,9 @@ export class gs_gacha extends plugin {
     const pools = {}
     let uid = uidHint || ""
     const failed = []
-    for (const pool of GS_POOLS) {
+    for (let i = 0; i < GS_POOLS.length; i++) {
+      const pool = GS_POOLS[i]
+      if (i > 0) await sleep(1000)
       try {
         const rows = await fetchPool(ctx, pool)
         if (rows.length) {
