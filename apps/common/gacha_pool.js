@@ -193,17 +193,17 @@ export class HoYoGetGachaPool extends plugin {
         { reg: '^#*(?:米哈游)?原神(?!官方|米游社)(.+)卡池$', fnc: 'gsNameHistory' },
         { reg: '^#*(?:米哈游)?原神(卡池)(统计|记录|历史|全)$', fnc: 'gsAllPool' },
         // 星铁卡池
-        { reg: '^#*(?:米哈游)?(星铁|崩铁|星穹铁道)(当前|本期|当期)?(卡池|跃迁)$', fnc: 'srCurrentPool' },
-        { reg: '^#*(?:米哈游)?(星铁|崩铁|星穹铁道)v?(\\d+\\.\\d+)(上半|下半)?(卡池|跃迁)$', fnc: 'srVersionPool' },
-        { reg: '^#*(?:米哈游)?(星铁|崩铁|星穹铁道)(统计|记录|历史|全部|全|时间轴)(卡池|跃迁)$', fnc: 'srAllPool' },
-        { reg: '^#*(?:米哈游)?(星铁|崩铁|星穹铁道)(?!v?\\d+\\.\\d+)(?!官方|米游社)(.+)(卡池|跃迁)$', fnc: 'srNameHistory' },
+        { reg: '^[#*]*(?:米哈游)?(星铁|崩铁|星穹铁道)(当前|本期|当期)?(卡池|跃迁)$', fnc: 'srCurrentPool' },
+        { reg: '^[#*]*(?:米哈游)?(星铁|崩铁|星穹铁道)v?(\\d+\\.\\d+)(上半|下半)?(卡池|跃迁)$', fnc: 'srVersionPool' },
+        { reg: '^[#*]*(?:米哈游)?(星铁|崩铁|星穹铁道)(统计|记录|历史|全部|全|时间轴)(卡池|跃迁)$', fnc: 'srAllPool' },
+        { reg: '^[#*]*(?:米哈游)?(星铁|崩铁|星穹铁道)(?!v?\\d+\\.\\d+)(?!官方|米游社)(.+)(卡池|跃迁)$', fnc: 'srNameHistory' },
         // 官方/米游社卡池必须在 bh3NameHistory 之前，否则"崩三官方卡池"会被误判为角色名
         // 强制刷新：绕过风控冷却，用来确认米游社是否已解除风控
         { reg: '^#*(?:米哈游)?(强制|立即)(更新|刷新)卡池(数据)?$', fnc: 'refreshOfficialPools' },
         { reg: '^#*(?:米哈游)?((原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3))?(米游社|官方)?(更新|刷新)卡池(数据)?$', fnc: 'refreshOfficialPools' },
         { reg: '^#*(?:米哈游)?(全游戏|全部|所有)?(当前|本期|当期)卡池$', fnc: 'allCurrentPool' },
-        { reg: '^#*(?:米哈游)?(原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3)?(米游社|官方)(当前|本期|当期)?卡池$', fnc: 'officialCurrentPool' },
-        { reg: '^#*(?:米哈游)?(原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3)(\\d+\\.\\d+)(米游社|官方)卡池$', fnc: 'officialVersionPool' },
+        { reg: '^[#*]*(?:米哈游)?(原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3)?(米游社|官方)(当前|本期|当期)?卡池$', fnc: 'officialCurrentPool' },
+        { reg: '^[#*]*(?:米哈游)?(原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3)(\\d+\\.\\d+)(米游社|官方)卡池$', fnc: 'officialVersionPool' },
         { reg: '^#*(?:米哈游)?(崩三|崩坏3|崩坏三|BH3)(?!v?\\d+\\.\\d+)(?!官方|米游社)(.+)(卡池|补给)$', fnc: 'bh3NameHistory' },
         { reg: '^#*(?:米哈游)?(绝区零|ZZZ)(当前|本期|当期)?卡池$', fnc: 'zzzCurrentPool' },
         { reg: '^#*(?:米哈游)?(绝区零|ZZZ)v?(\\d+\\.\\d+)(上半|下半)?卡池$', fnc: 'zzzVersionPool' },
@@ -261,12 +261,22 @@ export class HoYoGetGachaPool extends plugin {
   async accept(e) {
     // 其它插件的消息前缀归一化可能把已归一化的「!崩三卡池」再拼一次游戏名，
     // 变成「#崩三崩三卡池」，导致 bh3NameHistory 把「崩三」当角色名。
-    // 这里先收敛重复的游戏名前缀：`#崩三崩三xxx` → `#崩三xxx`。
+    // 星铁/绝区零同理：前缀会被再拼一次，变成「#星铁星铁卡池」「#绝区零绝区零卡池」，
+    // 导致 srNameHistory 把「星铁」当角色名去查，回复「未找到【星铁】」。
+    // 这里先收敛重复的游戏名前缀：`#崩三崩三xxx` / `#星铁星铁xxx` → 单前缀。
     if (e && typeof e.msg === 'string') {
       e.msg = e.msg.replace(
         /^([#*!%]?)(崩坏三|崩坏3|崩三|BH3)\s*(?=(?:崩坏三|崩坏3|崩三|BH3)\s*(?:卡池|补给|当前|本期|当期|v?\d+\.\d+|历史|全部|统计|记录))/i,
         '$1'
       ).replace(/^([#*!%]?)(原神)\s*(?=原神\s*(?:卡池|补给|当前|本期|当期|v?\d+\.\d+))/i, '$1')
+        .replace(
+          /^([#*!%]?)(米哈游)?\s*(?:星铁|崩铁|星穹铁道)\s*(?=(?:米哈游)?\s*(?:星铁|崩铁|星穹铁道)(?:\s*(?:当前|本期|当期|v?\d+\.\d+(?:上半|下半)?|官方|米游社|历史|全部|全|时间轴|统计|记录|卡池|跃迁)))/i,
+          '$1$2'
+        ).replace(
+          /^([#*!%]?)(米哈游)?\s*(?:绝区零|ZZZ)\s*(?=(?:米哈游)?\s*(?:绝区零|ZZZ)(?:\s*(?:当前|本期|当期|v?\d+\.\d+(?:上半|下半)?|官方|米游社|历史|全部|全|时间轴|统计|记录|卡池|频段|调频)))/i,
+          '$1$2'
+        ).replace(/^\*+\s*(?:星铁|崩铁|星穹铁道)\s*(?=.*(?:卡池|跃迁)$)/, '#星铁')
+        .replace(/^\*+\s*(?=(?:当前|本期|当期|统计|记录|历史|全部|全|时间轴|v?\d+\.\d+(?:上半|下半)?|官方|米游社)?\s*(?:卡池|跃迁)$)/, '#星铁')
     }
     const msg = String(e?.msg || '')
       .replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g, '')
@@ -1396,7 +1406,7 @@ export class HoYoGetGachaPool extends plugin {
   async officialCurrentPool(e) {
     const msg = this.eventText(e).replace(/[\u0000-\u001f\u007f\u200b-\u200f\ufeff]/g, '').replace(/[＃井]/g, '#').replace(/\s+/g, '');
     // 明确指定游戏时必须按单游戏查，避免“#原神官方卡池”被当成“官方卡池”汇总。
-    const gameLabel = msg.match(/(?:#|米哈游)*(原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3)(?:米游社|官方)/i)?.[1] || '';
+    const gameLabel = msg.match(/(?:[#*]|米哈游)*(原神|星铁|崩铁|星穹铁道|绝区零|ZZZ|崩三|崩坏3|崩坏三|BH3)(?:米游社|官方)/i)?.[1] || '';
     const game = this.detectOfficialGame(msg) || officialPool.resolveGame(gameLabel) || officialPool.resolveGame(msg) || officialPool.resolveGame(e.msg);
     logger.mark('[HoYoGet][gacha_pool] 官方卡池识别:', msg, '=>', game || 'all');
     if (!game) {
@@ -2065,6 +2075,9 @@ export class HoYoGetGachaPool extends plugin {
     let searched = 0;
     const usedRoleImages = new Map();
     for (const item of history) {
+      const startRaw = String(item.time || '').split('~')[0]?.trim() || '';
+      const startMs = startRaw ? new Date(this.ensureFullTime(startRaw, true)).getTime() : NaN;
+      const isFuturePool = Number.isFinite(startMs) && startMs > Date.now();
       const collabImage = await this.fetchSrCollabImage(item.ver);
       if (collabImage && item.imgs?.[0] !== collabImage) {
         item.imgs = [collabImage];
@@ -2111,13 +2124,15 @@ export class HoYoGetGachaPool extends plugin {
         continue;
       }
       let imgs = this.buildPoolImgs(item, roleImg, weaponImg, existingImgs);
-      // 公告列表里翻不到（旧版本/过期池）时，改用官方号搜索接口找回封面
-      if (!imgs.length && searched < 12) {
+      // 公告列表里翻不到（旧版本/过期池）时，改用官方号搜索接口找回封面。
+      // 未来池还没有对应公告时不搜，否则会搜到同名角色旧版本的公告图
+      // （如 4.8下半的砂金•戏浪搜到 4.5 的夏日海报）。
+      if (!imgs.length && searched < 12 && !isFuturePool) {
         searched++;
         const found = await this.srSearchPoolImages(item.ver, item.js_five || [], false);
         if (found) imgs = [found];
       }
-      if (imgs[0] === sameVersionImage && firstUp) {
+      if (!isFuturePool && imgs[0] === sameVersionImage && firstUp) {
         const found = await this.srSearchPoolImages(`${item.ver}|${firstUp}`, [firstUp], false);
         if (found) imgs = [found];
       }
@@ -4592,8 +4607,9 @@ ${r.summary || ''}`;
   async srNameHistory(e) {
     if (!config().sr_logs) return false;
     logger.mark('[HoYoGet][gacha_pool] 命中星铁名称卡池:', e.msg);
-    const name = e.msg.replace(/^#*(?:米哈游)?(星铁|崩铁|星穹铁道)/, '').replace(/(卡池|跃迁)$/, '').trim();
+    const name = e.msg.replace(/^[#*]*(?:米哈游)?(星铁|崩铁|星穹铁道)/, '').replace(/(卡池|跃迁)$/, '').trim();
     if (!name) return false;
+    if (/^(?:米哈游)?(?:星铁|崩铁|星穹铁道)$/.test(name)) return this.srCurrentPool(e);
     return this.replySrNameHistory(e, name, false);
   }
 
@@ -4846,6 +4862,7 @@ ${r.summary || ''}`;
     const list = Array.isArray(records) ? records : [];
     if (!list.length) return '';
     const version = String(item.ver || '').replace(/上半|下半/g, '');
+    const phase = /下半/.test(item.ver || '') ? '其二' : (/上半/.test(item.ver || '') ? '其一' : '');
     const names = weapon ? this.clSrNames(item.gz_five || []) : (item.js_five || []);
     const clean = v => String(v || '').replace(/[「」『』\s/，,•·]/g, '');
     let best = null;
@@ -4854,6 +4871,12 @@ ${r.summary || ''}`;
     for (const r of list) {
       const imgs = [r.cover, ...(r.images || [])].filter(Boolean);
       if (!imgs.length) continue;
+      // 「其一」的合并公告不能拿来当「下半」池的封面：4.8 的其二公告还没发时，
+      // 4.8下半（砂金•戏浪）会命中其一公告，把艾莲/耀嘉音横幅当成砂金的背景。
+      const title = String(r.title || '');
+      const titleFirst = /其一|第一期/.test(title);
+      const titleSecond = /其二|第二期/.test(title);
+      if ((phase === '其二' && titleFirst && !titleSecond) || (phase === '其一' && titleSecond && !titleFirst)) continue;
       const text = `${r.title || ''}
 ${r.contentText || ''}
 ${r.summary || ''}`;
@@ -5049,15 +5072,13 @@ ${r.summary || ''}`;
       const d = new Date(best);
       return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
     };
-    for (let idx = 0; idx < data.length; idx++) {
-      const item = data[idx];
-      const ver = item.ver || '';
+    const now = Date.now();
+    const prepared = data.map((item, idx) => {
       const rawTime = String(item.time || '-');
       const needPrev = /版本更新后/.test(rawTime.split('~')[0] || '');
       const curPrev = needPrev ? (findPrevEnd(idx) || prevEnd) : prevEnd;
       const timeRes = this.normalizeSrHistoryTime(rawTime, curPrev);
       prevEnd = timeRes.end || prevEnd;
-      const now = Date.now();
       const startAt = new Date(String(timeRes.time || '').split('~')[0]?.trim()).getTime();
       const endAt = new Date(String(timeRes.end || '').trim()).getTime();
       // 「~ 长期」的联动池：结束时间解析为 NaN，按「已开始即有效」处理，否则会从当前卡池里消失
@@ -5065,6 +5086,19 @@ ${r.summary || ''}`;
       const timeActive = longTerm
         ? (Number.isNaN(startAt) || now >= startAt)
         : (!Number.isNaN(startAt) && !Number.isNaN(endAt) && now >= startAt && now <= endAt);
+      return { item, timeRes, startAt, endAt, timeActive };
+    });
+    // 版本切换空档（上一期已结束、下一期未到点）不能只剩常驻联动池：
+    // 当前卡池继续展示下一期，时间按真实开始时间显示（4.8 显示 12/23 而不是 12/22）。
+    const hasActiveLimited = prepared.some(p => !/^联动/.test(String(p.item?.ver || '')) && p.timeActive);
+    const nextCurrentVer = (isCurrent && !hasActiveLimited)
+      ? String(prepared
+        .filter(p => !/^联动/.test(String(p.item?.ver || '')) && Number.isFinite(p.startAt) && p.startAt > now)
+        .sort((a, b) => a.startAt - b.startAt)[0]?.item?.ver || '')
+      : '';
+    for (let idx = 0; idx < data.length; idx++) {
+      const { item, timeRes, startAt, endAt, timeActive } = prepared[idx];
+      const ver = item.ver || '';
       const versionHit = !isCurrent && (ver === query || ver.startsWith(query) || ver.replace(/上半|下半/g, '') === query);
       const nameHit = !isCurrent && (
         (item.js_five || []).includes(query) ||
@@ -5076,7 +5110,9 @@ ${r.summary || ''}`;
       // 4.5下半开放后，同版本的 4.5上半 已过期，必须让位（否则上半会一直挂在当前卡池里）。
       // 时间解析不出（如缺 start/end）时才用当前版本号兜底，避免本地库缺时间导致当前卡池空白。
       const timeParsed = !Number.isNaN(startAt) && !Number.isNaN(endAt);
-      const keepForCurrent = timeActive || (!!currentVersion && ver.startsWith(currentVersion) && !timeParsed);
+      const isUpcomingOnly = !!nextCurrentVer && ver === nextCurrentVer && !timeActive;
+      const keepForCurrent = timeActive || (!!nextCurrentVer && ver === nextCurrentVer)
+        || (!!currentVersion && ver.startsWith(currentVersion) && !timeParsed);
       if (isCurrent && !keepForCurrent) continue;
       if (!all && !isCurrent && !versionHit && !nameHit) continue;
       const itemImgs = (item.imgs || []).filter(Boolean);
@@ -5085,7 +5121,7 @@ ${r.summary || ''}`;
       // 适合铺满卡片；只有官方图缺失时才退到本地角色 splash，都没有则留空由模板显示纯渐变。
       let officialRoleBg = itemImgs[0] || this.getSrOfficialPoolImage(item, false, officialRecords) || '';
       // 本地库和当前公告列表都没有封面时（旧版本/已过期池），用官方号搜索接口找回，并写回本地库
-      if (!officialRoleBg && isCurrent) {
+      if (!officialRoleBg && isCurrent && !isUpcomingOnly) {
         const found = await this.srSearchPoolImages(ver, item.js_five || [], false);
         if (found) {
           officialRoleBg = found;

@@ -22,6 +22,56 @@
   gz_four: []
   imgs:
     - https://upload-bbs.miyoushe.com/upload/2026/07/02/288909600/a4ddb83026852aa545db03aa502a7ec5_9028038538005146684.png
+- ver: 4.8上半
+  time: 2026/12/23 12:00 ~ 2027/02/01 03:59
+  js_five:
+    - 耀嘉音
+    - 艾莲
+  js_four:
+    - 娜塔莎
+    - 佩拉
+    - 寒鸦
+  gz_five:
+    - 闪亮如她
+    - 雨天请勿排班
+  gz_four:
+    - 别让世界静下来
+    - 决心如汗珠般闪耀
+    - 两个人的演唱会
+  imgs:
+    - https://upload-bbs.miyoushe.com/upload/2026/12/21/288909600/dfa9ed3475525c1d2ced3884efc54b03_6053214394941669767.png
+    - https://upload-bbs.miyoushe.com/upload/2026/12/21/288909600/d84bceb629959829eecc1eba85be996b_3405114013666276079.png
+- ver: 4.8下半
+  time: 2027/01/13 12:00 ~ 2027/02/01 03:59
+  js_five:
+    - 砂金•戏浪
+  js_four:
+    - 娜塔莎
+    - 佩拉
+    - 寒鸦
+  gz_five:
+    - 向浪花掷下盛夏
+  gz_four:
+    - 别让世界静下来
+    - 决心如汗珠般闪耀
+    - 两个人的演唱会
+  imgs: []
+- ver: 4.8上半
+  time: 2026/12/23 12:00 ~ 2027/01/13 11:59
+  js_five:
+    - 知更鸟•晴歌
+  js_four:
+    - 娜塔莎
+    - 佩拉
+    - 寒鸦
+  gz_five:
+    - 你将起身歌唱
+  gz_four:
+    - 别让世界静下来
+    - 决心如汗珠般闪耀
+    - 两个人的演唱会
+  imgs:
+    - https://upload-bbs.miyoushe.com/upload/2026/12/21/288909600/567f7f6c6eed3e25cce5339e46676ecc_267481967583987117.png
 - ver: 4.7上半
   time: 4.7版本更新后 ~ 2026/12/22 15:00
   js_five:
