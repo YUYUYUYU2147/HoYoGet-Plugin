@@ -202,6 +202,33 @@ const PLUGIN_ROOT = path.resolve(__dirname, '../..')
 
 const API_URL = 'https://act-api-takumi.mihoyo.com/event/rpg_gacha_record/five_star_list'
 const BADGE_API_URL = 'https://api-takumi.mihoyo.com/common/badge/v1/login/account'
+const BADGE_REFERER = 'https://act.mihoyo.com/sr/event/gt-aio/gacha-records/index.html'
+const BADGE_USER_AGENT = 'Mozilla/5.0 (Linux; Android 13; XQ-BC52) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Mobile Safari/537.36 miHoYoBBS/2.119.2'
+const BADGE_COOKIE_V2_KEYS = ['ltuid_v2', 'account_id_v2', 'ltmid_v2', 'account_mid_v2', 'ltoken_v2', 'cookie_token_v2']
+const BADGE_COOKIE_V1_KEYS = ['ltuid', 'account_id', 'ltoken', 'cookie_token']
+
+/**
+ * 小程序接口只接受纯 V2 Cookie（+ e_hkrpg_token）。
+ *
+ * stoken 换票返回的 ck 同时带 stuid/stoken/mid；原样发给 five_star_list 会返回
+ * -100「请从游戏内打开参与活动」，即使账号会话完全正常、徽章登录也已成功。
+ * 这里统一只保留认证字段（V2 优先，旧凭据退回 V1），并保留已有 e_hkrpg_token。
+ */
+export function sanitizeBadgeCookie(ck) {
+  const map = new Map()
+  for (const part of String(ck || '').split(';')) {
+    const i = part.indexOf('=')
+    if (i <= 0) continue
+    const key = part.slice(0, i).trim()
+    const value = part.slice(i + 1).trim()
+    if (key && value) map.set(key, value)
+  }
+  const hasV2 = BADGE_COOKIE_V2_KEYS.some(k => map.has(k))
+  const keys = hasV2 ? BADGE_COOKIE_V2_KEYS : BADGE_COOKIE_V1_KEYS
+  const parts = keys.filter(k => map.has(k)).map(k => `${k}=${map.get(k)}`)
+  if (map.has('e_hkrpg_token')) parts.push(`e_hkrpg_token=${map.get('e_hkrpg_token')}`)
+  return parts.join('; ')
+}
 const POOLS = [
   { type: 'GachaType_AvatarUp', key: 'char', name: '角色活动跃迁', hint: '角色' },
   { type: 'GachaType_EquipmentUp', key: 'weapon', name: '光锥活动跃迁', hint: '光锥' },
@@ -821,7 +848,7 @@ export function buildSummaryView(data, uid, e, layout = 'grid', game = 'sr', mia
     const WEAPON_TYPES = new Set(['武器', '光锥', '音擎'])
     /* 武器资源按类型分桶（meta-gs/weapon/<类型>/<名称>/icon.webp），桶名固定，
        逐个探测比遍历整棵树便宜。 */
-    const WEAPON_BUCKETS = { gs: ['sword', 'claymore', 'polearm', 'bow', 'catalyst'], sr: [], zzz: [] }
+    const WEAPON_BUCKETS = { gs: ['sword', 'claymore', 'polearm', 'bow', 'catalyst'], sr: ['毁灭', '巡猎', '智识', '同谐', '虚无', '存护', '丰饶', '记忆', '欢愉'], zzz: [] }
     const resAbs = rel => path.join(process.cwd(), 'plugins/HoYoGet-Plugin/resources', rel)
     // 只认文件：目录也会 existsSync 为真，渲染成空白头像
     const existsRes = rel => {
@@ -1930,7 +1957,7 @@ async function exchangeCookieToken(stoken, stuid, mid, qq) {
   if (!result?.cookieTokenV2 || !result?.ltokenV2 || !result.ck) {
     throw new Error('stoken 换取 V2 Cookie 失败')
   }
-  return result.ck
+  return sanitizeBadgeCookie(result.ck)
 }
 
 /**
@@ -1954,19 +1981,23 @@ async function buildSrStokenCookie(qq, uid) {
     if (!entry) return ""
     const stuid = String(entry.stuid || entry.ltuid || "")
     if (!stuid) return ""
-    const storedCk = String(entry.ck_stoken || '')
-    if (/ltoken(?:_v2)?=/.test(storedCk) && /cookie_token(?:_v2)?=/.test(storedCk)) return storedCk
+    // 优先用 stoken 现换 V2 Cookie：存档里的 ck_stoken 会过期，
+    // 直接拿来走徽章登录会回 -100 未登录，再被上层误报成“请从游戏内打开参与活动”。
     try {
-      return await exchangeCookieToken(entry.stoken, stuid, String(entry.mid || ''), qq)
-    } catch { /* 回退到存档中已有的旧版凭据 */ }
+      const fresh = await exchangeCookieToken(entry.stoken, stuid, String(entry.mid || ''), qq)
+      if (fresh) return fresh
+    } catch (err) {
+      logger.debug?.("[HoYoGet][sr_gacha] stoken 现换 V2 Cookie 失败，回退存档凭据：" + (err?.message || err))
+    }
+    const storedCk = sanitizeBadgeCookie(entry.ck_stoken || '')
+    if (/ltoken(?:_v2)?=/.test(storedCk) && /cookie_token(?:_v2)?=/.test(storedCk)) return storedCk
     if (entry.cookie_token_v2 && entry.ltoken_v2) {
-      return `ltuid_v2=${stuid};account_id_v2=${stuid};ltoken_v2=${entry.ltoken_v2};cookie_token_v2=${entry.cookie_token_v2};account_mid_v2=${entry.mid || ''};`
+      return sanitizeBadgeCookie(`ltuid_v2=${entry.ltuid_v2 || stuid};account_id_v2=${entry.account_id_v2 || stuid};account_mid_v2=${entry.account_mid_v2 || entry.mid || ''};ltoken_v2=${entry.ltoken_v2};cookie_token_v2=${entry.cookie_token_v2};ltmid_v2=${entry.ltmid_v2 || entry.mid || ''};`)
     }
     if (entry.cookie_token) {
-      const parts = [`ltuid=${stuid}`, `stuid=${stuid}`, `cookie_token=${entry.cookie_token}`, `account_id=${stuid}`]
+      const parts = [`ltuid=${stuid}`, `cookie_token=${entry.cookie_token}`, `account_id=${entry.account_id || stuid}`]
       if (entry.ltoken) parts.push(`ltoken=${entry.ltoken}`)
-      if (entry.mid) parts.push(`mid=${entry.mid}`)
-      return parts.join(';')
+      return sanitizeBadgeCookie(parts.join(';'))
     }
     return ''
   } catch (err) {
@@ -1976,21 +2007,29 @@ async function buildSrStokenCookie(qq, uid) {
 }
 
 async function refreshBadgeCookie(uid, ck, region) {
+  const baseCk = sanitizeBadgeCookie(ck).replace(/(?:^|;\s*)e_hkrpg_token=[^;]*/g, '').replace(/^\s*;\s*/, '').trim()
+  if (!baseCk) throw new Error('没有可用的米游社 Cookie，无法换取徽章会话')
   const { res, data } = await requestJson(BADGE_API_URL, {
     method: 'POST',
     headers: {
       accept: 'application/json, text/plain, */*',
       'content-type': 'application/json',
       origin: 'https://act.mihoyo.com',
-      referer: 'https://act.mihoyo.com/',
-      Cookie: ck,
+      referer: BADGE_REFERER,
+      Cookie: baseCk,
     },
-    body: JSON.stringify({ uid, region, game_biz: 'hkrpg_cn', lang: 'zh-cn' }),
+    body: JSON.stringify({ game_biz: 'hkrpg_cn', lang: 'zh-cn', region, uid: String(uid) }),
   })
   if (data?.retcode !== 0) throw new Error(data?.message || '换取徽章会话失败')
+  const gameUid = String(data?.data?.game_uid || '')
+  const gameRegion = String(data?.data?.region || '')
+  const gameBiz = String(data?.data?.game_biz || '')
+  if (gameUid && gameUid !== String(uid)) throw new Error('徽章登录返回 UID 与绑定账号不一致')
+  if (gameRegion && gameRegion !== region) throw new Error('徽章登录返回区服与请求区服不一致')
+  if (gameBiz && gameBiz !== 'hkrpg_cn') throw new Error('徽章登录返回游戏业务与请求不一致')
   const token = setCookieValue(res.headers, 'e_hkrpg_token')
   if (!token) throw new Error('未获取到 e_hkrpg_token')
-  return `${ck};e_hkrpg_token=${token}`
+  return `${baseCk}; e_hkrpg_token=${token}`
 }
 
 /**
@@ -2015,39 +2054,49 @@ async function fetchCommonPoolByCk(uid, region, ck) {
 }
 
 async function fetchPool(uid, region, ck, gachaType) {
-  let versionId = ''
-  let maxId = ''
+  const cleanCk = sanitizeBadgeCookie(ck)
+  let versionId = '0'
+  let maxId = '0'
   const rows = []
+  const seen = new Set()
   for (let page = 0; page < 100; page++) {
     const params = new URLSearchParams({
       game_biz: 'hkrpg_cn',
-      region,
-      uid: String(uid),
-      badge_region: region,
       badge_uid: String(uid),
+      badge_region: region,
+      uid: String(uid),
+      region,
       gacha_type: gachaType,
+      version_id: versionId,
+      max_id: maxId,
     })
-    if (versionId) params.set('version_id', versionId)
-    if (maxId) params.set('max_id', maxId)
     const { data } = await requestJson(`${API_URL}?${params}`, {
       headers: {
+        'User-Agent': BADGE_USER_AGENT,
         accept: 'application/json, text/plain, */*',
         origin: 'https://act.mihoyo.com',
-        referer: 'https://act.mihoyo.com/',
-        'x-rpc-platform': 'android',
-        'x-rpc-jump_source': '2',
-        Cookie: ck,
+        referer: BADGE_REFERER,
+        Cookie: cleanCk,
       },
     })
-    if (data?.retcode !== 0) throw new Error(data?.message || '获取跃迁记录失败')
-    const list = data?.data?.list || []
-    rows.push(...list)
-    if (!data?.data?.has_more) break
-    versionId = data?.data?.version_id || ''
-    maxId = data?.data?.next_max_id || ''
-    if (!versionId || !maxId) break
+    if (Number(data?.retcode) !== 0) throw new Error(data?.message || '获取跃迁记录失败')
+    const d = data?.data
+    if (!d || !Array.isArray(d.list)) throw new Error('跃迁记录返回格式异常')
+    rows.push(...d.list)
+    if (!d.has_more) return rows
+    const nextVersion = String(d.version_id ?? '')
+    const nextMax = String(d.next_max_id ?? '')
+    if (!/^\d+$/.test(nextVersion) || !/^\d+$/.test(nextMax) || Number(nextMax) <= 0) {
+      throw new Error('跃迁记录分页游标异常')
+    }
+    const cursor = `${nextVersion}:${nextMax}`
+    if (seen.has(cursor)) throw new Error('跃迁记录分页游标重复')
+    seen.add(cursor)
+    versionId = nextVersion
+    maxId = nextMax
+    await sleep(300)
   }
-  return rows
+  throw new Error('跃迁记录分页超过上限')
 }
 
 /** 徽章接口（five_star_list）的五星摘要归一化：与 genshin 的 srGachaSummary 同口径 */
@@ -2094,9 +2143,9 @@ function normalizeCkRows(list) {
  * @param {string} ck 可用 Cookie
  * @returns {Promise<{pools: object}>} 以池 type 为键的五星摘要
  */
-async function fetchSrCkPools(uid, region, ck) {
+export async function fetchSrCkPools(uid, region, ck) {
   const pools = {}
-  let cookie = ck
+  let cookie = await refreshBadgeCookie(uid, ck, region)
   let refreshed = false
   for (const def of POOLS) {
     let rows = []
@@ -2105,20 +2154,21 @@ async function fetchSrCkPools(uid, region, ck) {
         rows = await fetchPool(uid, region, cookie, def.type)
         break
       } catch (err) {
-        // 徽章会话过期会报「请从游戏内打开参与活动」，先换一次 e_hkrpg_token 再试
+        // 徽章会话过期时重新换一次 e_hkrpg_token；保留真实错误原因，避免误报。
         if (attempt === 0 && !refreshed) {
           refreshed = true
           try {
             cookie = await refreshBadgeCookie(uid, cookie, region)
             continue
           } catch (e2) {
-            throw err
+            throw new Error(`${err?.message || err}；换取徽章会话失败：${e2?.message || e2}`)
           }
         }
         throw err
       }
     }
     const incoming = normalizeCkRows(rows)
+    if (incoming.records.length && !incoming.pity) throw new Error(`${def.name}五星列表缺少当前垫抽数据`)
     pools[def.type] = { name: def.name, records: incoming.records, pity: incoming.pity }
   }
   return { pools }
@@ -3289,7 +3339,7 @@ function mergeHelperPools(oldPools, newPools) {
  * @param {string|number} uid 星铁 UID
  * @returns {Promise<{pools: object, stats: string}>} 合并后的卡池与统计文案
  */
-async function syncSrCloudPools(qq, uid) {
+export async function syncSrCloudPools(qq, uid) {
   let unionId = ""
   try { unionId = readHelperBind(qq)?.union_id || "" } catch { }
   if (!unionId) {
@@ -3299,8 +3349,11 @@ async function syncSrCloudPools(qq, uid) {
   const old = readData(getDataFile(qq, uid))
   const itemIndex = await loadSrItemIndex()
   const cloudPools = convertHelperPools(analysis, buildNameHint(old?.pools), itemIndex)
+  const hasCloudData = Object.values(cloudPools).some(p => (p?.records?.length || p?.totalPulls || 0) > 0)
+  if (!hasCloudData && !old?.pools) throw new Error('星穹工坊云端没有该 UID 的抽卡记录')
   const pools = fillMissingIcons(old?.pools ? mergeHelperPools(old.pools, cloudPools) : cloudPools, itemIndex)
-  const result = { ...(old || {}), uid: String(uid), pools, update_time: formatNow(), source: "helper" }
+  // 已有官方小程序基准时保留原 source，避免把 ck 基准降级成 helper 后无法再用工坊补历史。
+  const result = { ...(old || {}), uid: String(uid), pools, update_time: formatNow(), source: old?.source || "helper" }
   saveData(getDataFile(qq, uid), result)
   const stats = Object.values(pools)
     .filter(p => p.fiveNum || p.totalPulls)
@@ -3379,7 +3432,9 @@ export class sr_gacha extends plugin {
     let lastError
     try {
       let result
-      for (const cookie of auth.cookies) {
+      for (const rawCookie of auth.cookies) {
+        const cookie = sanitizeBadgeCookie(rawCookie)
+        if (!cookie) continue
         try {
           const SrGachaSummaryCls = await getSrSummaryClass()
           if (typeof SrGachaSummaryCls !== 'function') {
@@ -3465,11 +3520,26 @@ export class sr_gacha extends plugin {
       return e.reply('发送【#米哈游星铁抽卡帮助】查看全部抽卡指令')
     } catch (err) {
       // 官方小程序（five_star_list）依赖米游社登录态与游戏内打开的跃迁会话：
-      // ck 不是登录态时回「未登录」，会话过期时回「请从游戏内打开参与活动」。
+      // ck 不是登录态时回「未登录」，会话过期/未从游戏内进入时回「请从游戏内打开参与活动」。
       // 两种都不必让用户去找 authkey 链接，直接用星穹工坊云端（只需 UID）兜底。
       const reason = String(err?.message || err)
       if (/未登录|请从游戏内打开参与活动/.test(reason)) {
-        return e.reply("官方小程序抽卡接口暂不可用，本次未改动本地记录；请在游戏内打开【跃迁记录】停留几秒后再发送 #米哈游星铁更新抽卡记录")
+        try {
+          logger.mark(`[HoYoGet][sr_gacha] 官方小程序会话不可用（${reason}），改用星穹工坊云端兜底`)
+          const cloud = await syncSrCloudPools(auth.qq, auth.uid)
+          const tip = /请从游戏内打开参与活动/.test(reason)
+            ? `官方小程序会话未激活（当前生效 UID ${auth.uid}，需在该账号上从游戏内打开并进入官方【跃迁记录统计】）`
+            : `米游社登录态已失效（当前生效 UID ${auth.uid}）`
+          await e.reply(`${tip}，已自动改用星穹工坊云端更新：\n${cloud.stats || '（暂无统计）'}`)
+          await this.renderSummary(e, [], 'grid')
+          return e.reply('发送【#米哈游星铁抽卡帮助】查看全部抽卡指令')
+        } catch (cloudErr) {
+          logger.warn(`[HoYoGet][sr_gacha] 小程序会话失败后工坊兜底也失败：${cloudErr?.message || cloudErr}`)
+          return e.reply(
+            `官方小程序抽卡接口暂不可用（${reason}），星穹工坊云端同步也失败（${cloudErr?.message || cloudErr}）；本次未改动本地记录。\n` +
+            `当前生效 UID：${auth.uid}。请确认该账号已在游戏内打开【跃迁记录】/从游戏内进入官方【跃迁记录统计】后再发送 #米哈游星铁更新抽卡记录，或发送 #米哈游星铁更新星穹工坊记录。`
+          )
+        }
       }
       logger.error('[HoYoGet][sr_gacha] refresh failed:', err)
       const formatFailure = await getSrSummaryFn('formatSrGachaFailure')
@@ -3704,7 +3774,9 @@ export class sr_gacha extends plugin {
       if (old?.pools) result.pools = mergePoolsForAuthkey(old.pools, result.pools)
       // authkey 接口不返回 is_up，用 ck（five_star_list 接口）校准新五星 UP 标记，
       // 否则刚发链接拉取的新五星会被全部当成非UP，导致角色池统计不准确
-      for (const cookie of auth.cookies) {
+      for (const rawCookie of auth.cookies) {
+        const cookie = sanitizeBadgeCookie(rawCookie)
+        if (!cookie) continue
         try {
           const sr = await fetchSrCkPools(auth.uid, getSrRegion(auth.uid), cookie)
           if (sr?.pools) {

@@ -519,7 +519,13 @@ const propRaw = p => (p?.value ?? p?.val ?? p?.v ?? '')
 function propLabel(p, game) {
   if (!p) return ''
   const table = game === 'sr' ? SR_STAT_CN : GS_STAT_CN
-  return p?.name || table[propKey(p)] || propKey(p)
+  const key = propKey(p)
+  const name = String(p?.name || '').trim()
+  if (name) return name
+  /* 星铁遗器主词条的冰/火/雷/风/量子/虚数/物理增伤，miao 给的是元素 key（如 ice），
+     不带 name；不映射会直接显示成英文 key。 */
+  if (game === 'sr' && SR_ELEM_CN[key]) return `${SR_ELEM_CN[key]}属性伤害加成`
+  return table[key] || key
 }
 
 /** 词条数值：值为数字时按键决定是否补 %；值本身带 % 或已格式化时不重复处理 */
@@ -581,6 +587,7 @@ const ELEM_ICON = {
 function propIcon(p) {
   const key = propKey(p)
   if (PROP_ICON[key]) return { icon: PROP_ICON[key], iconMiao: false }
+  if (SR_ELEM_ICON[key]) return SR_ELEM_ICON[key]
   if (key === 'dmg') {
     const elem = Object.keys(ELEM_NAME_ICON).find(k => String(p?.name || '').includes(k))
     if (elem === '物理') return { icon: 'Physical.png', iconMiao: false }
@@ -716,10 +723,18 @@ function detailAttrRows(profile, game, weights = {}) {
   const pctKeys = new Set([
     'cpct', 'cdmg', 'recharge', 'heal', 'dmg', 'phy', 'stance', 'effPct', 'effDef', 'elation',
   ])
-  /* 生命值不保留小数，其余数值与 miao 一致保留 1 位 */
+  /* 生命值不保留小数，其余数值与 miao 一致保留 1 位；
+     星铁面板按米游社/游戏内口径直接截断（不四舍五入），否则冰伤 53.28% 会显示成 53.3%、
+     生命 2983.98 会显示成 2984，和米游社的 53.2% / 2983 对不上。 */
+  const truncSr = v => Math.floor(v * 10 + 1e-9) / 10
   const fmt = (n, pct, int) => {
     const v = Number(n)
     if (!Number.isFinite(v)) return ''
+    if (isSr) {
+      return pct
+        ? `${truncSr(v).toFixed(1)}%`
+        : Math.trunc(v + 1e-9).toLocaleString('en-US')
+    }
     if (pct) return `${v.toFixed(1)}%`
     return v.toLocaleString('en-US', { minimumFractionDigits: int ? 0 : 1, maximumFractionDigits: int ? 0 : 1 })
   }
@@ -745,8 +760,13 @@ function detailAttrRows(profile, game, weights = {}) {
        双爆/精通这些看着像没有基础面板；现在一律显示，缺值按 0 淡显（与喵喵一致）。 */
     const rawBase = Number(b[key])
     const hasBase = Number.isFinite(rawBase)
-    const baseN = hasBase ? rawBase : 0
-    const plusN = n - baseN
+    let baseN = hasBase ? rawBase : 0
+    let plusN = n - baseN
+    if (isSr) {
+      const shownN = pct ? truncSr(n) : Math.trunc(n + 1e-9)
+      baseN = pct ? truncSr(baseN) : Math.trunc(baseN + 1e-9)
+      plusN = pct ? truncSr(shownN - baseN) : shownN - baseN
+    }
     /* 权重来自 miao 的 charWeight（0-100）：双爆 100、攻击 75 这种；
        0 或缺失就不显示徽章，避免满屏 0 */
     const weight = Number(weights[key] ?? weights[k]) || 0

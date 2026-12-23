@@ -1,5 +1,8 @@
 export default function (staticIdx, keyIdx) {
   return {
+    闪亮如她: [
+      staticIdx(1, 'atkPct')
+    ],
     与行星相会: [],
     但战斗还未结束: [
       staticIdx(1, 'recharge')

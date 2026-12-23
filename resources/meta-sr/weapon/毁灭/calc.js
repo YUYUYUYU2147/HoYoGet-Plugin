@@ -1,5 +1,9 @@
 export default function (staticIdx, keyIdx) {
   return {
+    雨天请勿排班: [
+      staticIdx(1, 'cdmg'),
+      staticIdx(5, 'recharge')
+    ],
     乐圮: [
       keyIdx('对生命值大于50%的伤害提高[dmg]%', 'dmg', 1)
     ],
