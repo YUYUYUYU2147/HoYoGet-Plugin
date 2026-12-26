@@ -170,6 +170,15 @@ function main() {
       process.stdout.write(`v${version} 今日已发布（tag 已存在），跳过\n`)
       return
     }
+    // 自上个 tag 以来没有任何新提交时不要发布：不 bump 版本、不写「本次无新增提交」的
+    // CHANGELOG 占位段、更不能开空发布 PR/打空 tag。
+    if (!commits.length) {
+      if (process.env.GITHUB_OUTPUT) {
+        fs.appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\nskipped=true\n`)
+      }
+      process.stdout.write(`自上个 tag 以来无新提交，跳过发布 v${version}\n`)
+      return
+    }
     // 已经合并进默认分支但 tag 还没打上（release-tag 与 prepare 在同一个 push 上并行，
     // 存在几秒的竞态窗口）：版本号与 CHANGELOG 段落都已就位，直接跳过，避免重复插入。
     const mergedPkgVersion = JSON.parse(fs.readFileSync(PKG, 'utf8')).version

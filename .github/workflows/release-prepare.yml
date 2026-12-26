@@ -57,7 +57,9 @@ jobs:
       - name: 检查是否有实际变更
         id: diff
         run: |
-          if git diff --quiet -- CHANGELOG.md package.json; then
+          if [ "${{ steps.gen.outputs.skipped }}" = "true" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+          elif git diff --quiet -- CHANGELOG.md package.json; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
             echo "changed=true" >> "$GITHUB_OUTPUT"
