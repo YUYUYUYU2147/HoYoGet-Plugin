@@ -1647,11 +1647,18 @@ async function fetchRemotePortrait(variants) {
   } catch { return '' }
 }
 
+/** 用户主动上传/放置的本地立绘目录（不包含外部图库/在线仓库） */
+const LOCAL_USER_PORTRAIT_DIRS = [
+  path.join(PLUGIN_ROOT, 'resources', 'zzz_panel', 'images', 'panel'),
+  path.join(PLUGIN_ROOT, 'resources', 'hoyo_panel', 'images', 'panel', 'zzz'),
+]
+
 /**
  * 读取面板立绘：本地图库 -> 作者仓库在线图 -> 官方立绘，全部返回可直接放进 img 的地址。
  * 本地图压成 900 宽 webp 缓存；咕咕牛图库的图带水印，进面板前自动裁掉信息栏。
+ * localOnly=true 时只查 LOCAL_USER_PORTRAIT_DIRS（用户自己上传的图），不碰外部图库/在线仓库。
  */
-async function loadCustomPortrait(names) {
+async function loadCustomPortrait(names, { localOnly = false } = {}) {
   const variants = []
   for (const nm of names) {
     if (!nm) continue
@@ -1672,8 +1679,11 @@ async function loadCustomPortrait(names) {
   /* 咕咕牛图库的图带水印，排在作者仓库在线图之后：进咕咕牛目录前先试在线图 */
   const isCowDir = b => /CowCoos|Miao-Plugin|normal-character/i.test(b)
   let remoteTried = false
-  for (const base of CUSTOM_PORTRAIT_DIRS) {
-    if (!remoteTried && isCowDir(base)) {
+  const bases = localOnly
+    ? LOCAL_USER_PORTRAIT_DIRS.filter(base => { try { return fs.statSync(base).isDirectory() } catch { return false } })
+    : CUSTOM_PORTRAIT_DIRS
+  for (const base of bases) {
+    if (!localOnly && !remoteTried && isCowDir(base)) {
       remoteTried = true
       const online = await fetchRemotePortrait(variants)
       const uri = online ? fileDataUri(online) : ''
@@ -1690,6 +1700,7 @@ async function loadCustomPortrait(names) {
       if (uri) return uri
     }
   }
+  if (localOnly) return ''
   if (!remoteTried) {
     const online = await fetchRemotePortrait(variants)
     const uri = online ? fileDataUri(online) : ''
@@ -2287,17 +2298,20 @@ async function normalizeDetail(a, uid) {
 
   const apiPortrait = a?.role_vertical_painting_url || a?.role_square_url || ''
   const fullBody = getZzzFullBody(a)
-  const customPortrait = await loadCustomPortrait([a?.name_mi18n, a?.full_name_mi18n])
+  /* 挽昼（1601）新角色的外部图库/旧 sprite 表曾返回错角色立绘，所以只信任用户自己上传的
+     本地立绘（LOCAL_USER_PORTRAIT_DIRS），没有本地图时走接口官方立绘，不查外部图库。 */
+  const isWanzhou = String(a?.id || '') === '1601'
+  const customPortrait = isWanzhou
+    ? await loadCustomPortrait([a?.name_mi18n, a?.full_name_mi18n], { localOnly: true })
+    : await loadCustomPortrait([a?.name_mi18n, a?.full_name_mi18n])
   /* portraits.json 的 zzz 兜底多为 300×300 方图（头像），只能垫在最后，
      不能盖过官方全身立绘，否则面板左侧就变成大头照。 */
   const portraitFallback = zzzPortraitUrl(a?.name_mi18n) || zzzPortraitUrl(a?.full_name_mi18n) || ''
-  /* 挽昼（1601）新角色的外部图库/旧 sprite 表曾返回错角色立绘；该角色接口已提供
-     官方 role_vertical_painting_url，固定优先使用本人立绘，避免图库里的同名错图覆盖。 */
-  const preferredOfficialPortrait = String(a?.id || '') === '1601' ? apiPortrait : ''
+  const preferredOfficialPortrait = isWanzhou && !customPortrait ? apiPortrait : ''
   const charData = {
     uid: uid || a?.id || '',
-    // 挽昼优先用接口官方立绘；其他角色按自定义图库 > 官方全身图 > 官方接口图 > 日历兜底图。
-    role_icon: String(preferredOfficialPortrait || customPortrait || fullBody?.primary || apiPortrait || portraitFallback || ""),
+    // 上传/放置的自定义图优先（挽昼仅认本地上传）；其余按自定义图库 > 官方全身图 > 官方接口图 > 日历兜底图。
+    role_icon: String(customPortrait || preferredOfficialPortrait || fullBody?.primary || apiPortrait || portraitFallback || ""),
     role_fallback: fullBody?.fallback || apiPortrait,
     skills,
     rarity,
