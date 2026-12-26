@@ -46,7 +46,7 @@ export default class ProfileDmg extends Base {
     ret.talentLevel = talentData
     let detail = char.detail
     let { isSr, isGs } = this
-    lodash.forEach((isSr ? "a,a2,e,e1,e2,q,q2,t,t2,me,me2,me2list,mt,mt1,mt2,j,j2,as,as1,as2" : "a,e,q").split(","), (key) => {
+    lodash.forEach((isSr ? "a,a2,a3,e,e1,e2,q,q2,t,t2,z,me,me2,me2list,mt,mt1,mt2,j,j2,as,as1,as2" : "a,e,q").split(","), (key) => {
       let level = lodash.isNumber(talentData[key]) ? talentData[key] : (talentData[key]?.level || 1)
       let keyRet = /^(a|e|q|t|me|mt|j|as)(1|2)(list)?$/.exec(key)
       if (keyRet) {
