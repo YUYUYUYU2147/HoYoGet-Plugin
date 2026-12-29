@@ -42,6 +42,56 @@ function withLtuidCk(ck) {
     add("account_id");
     return s;
 }
+/* bh3-weekly_finance 只认旧字段名 ltoken/cookie_token（以及 ltuid/account_id），
+   但 V1 换票接口已经下线，只能用 stoken 换出的 V2 凭据同时填 V1/V2 两组字段；
+   并且通过 stoken 刷新出来的 Cookie 有时效，不能直接信任缓存里那份旧 ck。 */
+function ckGet(ck, key) {
+    const m = String(ck || '').match(new RegExp(`(?:^|;)\\s*${key}=([^;]*)`));
+    return m ? m[1] : '';
+}
+
+function buildBh3FinanceCookie(ck) {
+    const s = String(ck || '');
+    const lv2 = ckGet(s, 'ltoken_v2');
+    const cv2 = ckGet(s, 'cookie_token_v2');
+    const l = lv2 || ckGet(s, 'ltoken');
+    const c = cv2 || ckGet(s, 'cookie_token');
+    const uid = ckGet(s, 'ltuid_v2') || ckGet(s, 'account_id_v2') || ckGet(s, 'stuid')
+        || ckGet(s, 'ltuid') || ckGet(s, 'account_id');
+    const mid = ckGet(s, 'account_mid_v2') || ckGet(s, 'ltmid_v2') || ckGet(s, 'mid');
+    const parts = [];
+    const add = (k, v) => { if (v) parts.push(`${k}=${v}`); };
+    add('ltuid_v2', uid);
+    add('account_id_v2', uid);
+    add('ltoken_v2', l);
+    add('cookie_token_v2', c);
+    add('ltmid_v2', mid);
+    add('account_mid_v2', mid);
+    add('ltuid', uid);
+    add('account_id', uid);
+    add('ltoken', l);
+    add('cookie_token', c);
+    return parts.join('; ');
+}
+
+const _bh3CookieCache = new Map();
+async function refreshBh3Cookie(e, ck, entry) {
+    if (!entry?.stoken || !entry?.stuid) return ck;
+    const key = `${entry.stuid}:${entry.stoken}`;
+    const hit = _bh3CookieCache.get(key);
+    if (hit && Date.now() - hit.at < 5 * 60 * 1000) return hit.ck;
+    try {
+        const { ensureCookieToken } = await import('../common/TL.js');
+        const base = ck || `stuid=${entry.stuid};stoken=${entry.stoken};mid=${entry.mid || ''};`;
+        const full = await ensureCookieToken(e, base, entry, { forceRefresh: true });
+        if (full && /cookie_token_v2=/.test(full) && /ltoken_v2=/.test(full)) {
+            _bh3CookieCache.set(key, { at: Date.now(), ck: full });
+            return full;
+        }
+    } catch (_) { }
+    return ck;
+}
+
 const LEDGER_DATA_DIR = "./data/Bh3Ledger"
 const BH3_LEGACY_REGIONS = ['android01', 'ios01', 'pc01', 'bb01', 'yyb01', 'hun01', 'hun02'];
 const BH3_REGION_LABELS = {
@@ -263,16 +313,9 @@ export class bh3_ledger extends plugin {
                                 break;
                             }
                         }
-                        /* 扫码存下的是 stoken 形式凭证（stuid/stoken/mid，无 cookie_token），
-                           直接查 bh3-weekly_finance 一定是「未登录」，先换一次标准 cookie。 */
-                        if (entry.stoken && (!ck || !/cookie_token(?:_v2)?=/.test(String(ck)))) {
-                            try {
-                                const { ensureCookieToken } = await import('../common/TL.js');
-                                const base = ck || `stuid=${entry.stuid || ''};stoken=${entry.stoken};mid=${entry.mid || ''};`;
-                                const full = await ensureCookieToken(e, base, entry);
-                                if (full && /cookie_token(?:_v2)?=/.test(full)) ck = full;
-                            } catch (_) {}
-                        }
+                        /* 缓存里的 ck 可能已过期（cookie_token_v2 过期时接口会 -100），
+                           有 stoken 就现场换一份新鲜的 V2 Cookie。 */
+                        ck = await refreshBh3Cookie(e, ck, entry);
                         if (!ck && entry?.ck_stoken && entry?.stoken && entry?.stuid) {
                             let hdrs = mhy.getHeaders(e, entry.ck_stoken);
                             let result = await mhy.refresh_cookies(e, hdrs, entry.stoken, entry.stuid, { bindGenshinCookie: false });
@@ -370,10 +413,22 @@ export class bh3_ledger extends plugin {
             }
         }
 
+        if (uid) {
+            try {
+                const stokenPath = `./plugins/HoYoGet-Plugin/data/Stoken/${qq}.yaml`;
+                if (fs.existsSync(stokenPath)) {
+                    const _sd = await yaml.get(stokenPath);
+                    const _ent = _sd && _sd[uid];
+                    if (_ent?.stoken) ck = await refreshBh3Cookie(e, ck, _ent);
+                }
+            } catch (_) { }
+        }
+
         if (!uid || !ck) return e.reply('请先扫码绑定账号！');
 
         ck = withLtuidCk(ck);
         let headers = mhy.getHeaders(e, ck);
+        const financeHeaders = { ...headers, Cookie: buildBh3FinanceCookie(ck) };
 
         // 从Redis获取正确Bh3服务器码
         if (!region) {
@@ -407,7 +462,7 @@ export class bh3_ledger extends plugin {
             } catch (_) { }
         }
 
-        return { uid, headers, qq, region };
+        return { uid, headers, financeHeaders, qq, region };
     }
 
     async switchBh3Uid(e) {
@@ -730,12 +785,12 @@ export class bh3_ledger extends plugin {
     }
 
     async fetchBh3MonthData(e, auth) {
-        const { uid, headers, region } = auth;
+        const { uid, headers, financeHeaders, region } = auth;
         const queryStr = `game_biz=bh3_cn&bind_uid=${uid}&bind_region=${region}`;
         const res = await fetch(`https://api.mihoyo.com/bh3-weekly_finance/api/index?${queryStr}`, {
             method: 'GET',
             headers: {
-                Cookie: headers.Cookie,
+                Cookie: (financeHeaders || headers).Cookie,
                 DS: mhy.getDs2(queryStr, '', '4'),
                 'x-rpc-client_type': '5',
                 'x-rpc-app_version': '2.73.1',
@@ -766,13 +821,13 @@ export class bh3_ledger extends plugin {
      * 所以每月只要有人发一次 #上月水晶 或 #崩三水晶统计，就不会再漏。
      */
     async captureLastMonthGroupBy(e, auth) {
-        const { uid, headers, region } = auth;
+        const { uid, headers, financeHeaders, region } = auth;
         const queryStr = `game_biz=bh3_cn&bind_uid=${uid}&bind_region=${region}`;
         try {
             const res = await fetch(`https://api.mihoyo.com/bh3-weekly_finance/api/getLastMonthInfo?${queryStr}`, {
                 method: 'GET',
                 headers: {
-                    Cookie: headers.Cookie,
+                    Cookie: (financeHeaders || headers).Cookie,
                     DS: mhy.getDs2(queryStr, '', '4'),
                     'x-rpc-client_type': '5',
                     'x-rpc-app_version': '2.73.1',
@@ -955,12 +1010,12 @@ export class bh3_ledger extends plugin {
             sendMsg(e, '正在获取水晶，请稍后...', { recallMsg: 60 });
             const auth = await this.getBh3Auth(e);
             if (!auth) return false;
-            const { uid, headers, qq, region } = auth;
+            const { uid, headers, financeHeaders, qq, region } = auth;
             let queryStr = `game_biz=bh3_cn&bind_uid=${uid}&bind_region=${region}`;
             let res = await fetch(`https://api.mihoyo.com/bh3-weekly_finance/api/index?${queryStr}`, {
                 method: 'GET',
                 headers: {
-                    Cookie: headers.Cookie,
+                    Cookie: (financeHeaders || headers).Cookie,
                     DS: mhy.getDs2(queryStr, '', '4'),
                     'x-rpc-client_type': '5',
                     'x-rpc-app_version': '2.73.1',
@@ -1063,7 +1118,7 @@ export class bh3_ledger extends plugin {
             sendMsg(e, '正在获取上月水晶，请稍后...', { recallMsg: 60 });
             const auth = await this.getBh3Auth(e);
             if (!auth) return false;
-            const { uid, headers, qq, region } = auth;
+            const { uid, headers, financeHeaders, qq, region } = auth;
             const lastMonthKey = moment().subtract(1, 'month').format('YYYYMM');
             const cachedLastMonthData = this.getHistoryMonth(uid, lastMonthKey);
 
@@ -1071,7 +1126,7 @@ export class bh3_ledger extends plugin {
             let res = await fetch(`https://api.mihoyo.com/bh3-weekly_finance/api/getLastMonthInfo?${queryStr}`, {
                 method: 'GET',
                 headers: {
-                    Cookie: headers.Cookie,
+                    Cookie: (financeHeaders || headers).Cookie,
                     DS: mhy.getDs2(queryStr, '', '4'),
                     'x-rpc-client_type': '5',
                     'x-rpc-app_version': '2.73.1',
