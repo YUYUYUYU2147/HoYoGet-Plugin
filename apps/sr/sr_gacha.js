@@ -3428,7 +3428,7 @@ export class sr_gacha extends plugin {
   async refresh(e) {
     const auth = await getUserAuth(e)
     if (auth.error) return e.reply(auth.error)
-    await e.reply('正在获取星铁抽卡记录，请稍候……')
+    await e.reply('正在获取星铁抽卡记录，请稍候……', true, { recallMsg: 60 })
     let lastError
     try {
       let result
@@ -3505,17 +3505,11 @@ export class sr_gacha extends plugin {
       // 渲染时直接读这里，无需每次再打接口（接口频繁会触发风控 10041/503）。
       await syncSrUserProfile(auth, result, e)
       saveData(getDataFile(auth.qq, auth.uid), result)
-      const text = POOLS.map(pool => {
-        const updated = result.addedByPool?.[pool.type] || 0
-        return `【${pool.name}】记录获取成功，更新${updated}条`
-      }).join('\n')
-      const commonText = result.pools?.common?.recent?.length ? `\n【常驻跃迁】记录获取成功，更新${result.pools.common.recent.length}条` : ''
       try {
         const updated = Object.values(result.addedByPool || {}).reduce((a, b) => a + (Number(b) || 0), 0)
         appendTaskRecords([{ task: 'gacha', qq: e.user_id, name: e.sender?.card || e.sender?.nickname || '', game: '崩坏：星穹铁道', uid: auth.uid, tip: `更新 ${updated} 条`, source: e?.msg ? 'manual' : 'cron' }])
       } catch (err) { logger.debug?.(`[HoYoGet][sr_gacha] 写抽卡记录失败：${err?.message || err}`) }
-      await e.reply(`${text}${commonText}\n抽卡记录更新完成`)
-      // 更新完成后自动输出抽卡记录总览图
+      // 更新完成后直接输出抽卡记录总览图，不再单独刷各池获取成功/更新 0 条文案
       await this.renderSummary(e, [], 'grid')
       return e.reply('发送【#米哈游星铁抽卡帮助】查看全部抽卡指令')
     } catch (err) {
