@@ -1577,7 +1577,10 @@ export class abyss_report extends plugin {
             const srModes = ['maze', 'story', 'doom', 'peak'];
             const isSrNew = req.game === 'sr' && srModes.includes(nanoka.mode);
             const tpl = isZzz ? 'abyss_report/nanoka_report_zzz' : isSrNew ? 'abyss_report/nanoka_report_sr' : 'abyss_report/nanoka_report';
-            const img = await scaleImage(await render(tpl, {
+            /* 输出倍率直接交给浏览器 CSS zoom 渲染，不再先用 pct:1 渲染再 sharp 放大：
+               后者是把 1240px 位图拉成 1.5 倍，字边缘会被插值糊掉。 */
+            const outPct = isZzz || isSrNew ? 1.5 : 1.65;
+            const img = await render(tpl, {
               gameName: isZzz ? '绝区零' : '崩坏：星穹铁道',
               gameShort: isZzz ? 'ZENLESS ZONE ZERO' : 'STAR RAIL',
               title: nanoka.title || req.type,
@@ -1592,7 +1595,7 @@ export class abyss_report extends plugin {
               groups: nanoka.groups || [],
               boss: nanoka.boss || null,
               generatedAt: moment().format('MM-DD HH:mm'),
-            }, { e, pct: isSrNew ? 1.5 : 1 }), isSrNew ? 1 : isZzz ? 1.5 : 1.65);
+            }, { e, pct: outPct });
             imgs.push(img);
           }
           if (imgs.length === 1) return e.reply(imgs[0]);
