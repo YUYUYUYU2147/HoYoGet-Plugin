@@ -890,6 +890,18 @@ export const supportGuoba = () => {
         component: 'InputTextArea',
       },
       {
+        field: 'gs_theater_guide_sources',
+        label: '原神幻想真境剧诗攻略源',
+        helpMessage: '每行：关键词|米游社UID|图片序号|作者名；如 幻想真境剧诗|祈鸢的UID|0,1,2,3,4,5,6,7|祈鸢ya',
+        component: 'InputTextArea',
+      },
+      {
+        field: 'gs_theater_guide_forward',
+        label: '幻想真境剧诗攻略合并转发',
+        helpMessage: 'on=合并转发(优先)，off=逐条拼接发送',
+        component: 'Switch',
+      },
+      {
         component: 'SOFT_GROUP_BEGIN',
         label: 'B站攻略视频补充源',
       },
@@ -1795,6 +1807,8 @@ export const supportGuoba = () => {
         bh3_guide_godwar_sources: cfg.bh3_guide_godwar_sources || defaultBh3GuideSources.godwar,
         zzz_guide_defense_sources: cfg.zzz_guide_defense_sources || defaultBh3GuideSources.zzzDefense,
         zzz_guide_deadly_sources: cfg.zzz_guide_deadly_sources || defaultBh3GuideSources.zzzDeadly,
+        gs_theater_guide_sources: cfg.gs_theater_guide_sources || '幻想真境剧诗|137101761|0,1,2,3,4,5,6,7|祈鸢ya',
+        gs_theater_guide_forward: cfg.gs_theater_guide_forward !== 'off',
         custom_guide_enable: cfg.custom_guide_enable !== false,
         custom_guide_forward: cfg.custom_guide_forward || 'on',
         custom_guide_uid: cfg.custom_guide_uid || '74019947',
@@ -2114,6 +2128,8 @@ export const supportGuoba = () => {
       yaml.set(_path + 'config.yaml', 'bh3_guide_godwar_sources', String(data.bh3_guide_godwar_sources || '').trim())
       yaml.set(_path + 'config.yaml', 'zzz_guide_defense_sources', String(data.zzz_guide_defense_sources || '').trim())
       yaml.set(_path + 'config.yaml', 'zzz_guide_deadly_sources', String(data.zzz_guide_deadly_sources || '').trim())
+      yaml.set(_path + 'config.yaml', 'gs_theater_guide_sources', String(data.gs_theater_guide_sources || '').trim())
+      yaml.set(_path + 'config.yaml', 'gs_theater_guide_forward', data.gs_theater_guide_forward === false ? 'off' : 'on')
       yaml.set(_path + 'config.yaml', 'custom_guide_enable', !!data.custom_guide_enable)
       yaml.set(_path + 'config.yaml', 'custom_guide_forward', data.custom_guide_forward === 'off' ? 'off' : 'on')
       yaml.set(_path + 'config.yaml', 'custom_guide_uid', String(data.custom_guide_uid || '').trim())
