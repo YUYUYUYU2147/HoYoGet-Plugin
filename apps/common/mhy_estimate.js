@@ -53,7 +53,7 @@ const presets = {
   sr: {
     name: '崩坏：星穹铁道', tip: '星琼统计获取中，请稍后...', none: '星铁资源统计',
     custom: ['https://gitee.com/mingdiandianzhu/miaoresources/raw/master/predict/sr.jpg', '图片内作者'],
-    args: [['星琼统计汇总', 137101761, [3], '祈鸢ya'], ['星琼资源统计', 285802042, [1], 'HoYo青枫']],
+    args: [['星琼统计汇总', 137101761, [0,1,2], '祈鸢ya'], ['星琼资源统计', 285802042, [1], 'HoYo青枫']],
   },
   zzz: {
     name: '绝区零', tip: '菲林统计获取中，请稍后...', none: '绝区零资源统计',
